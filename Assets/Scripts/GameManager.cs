@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using TMPro;
+
 
 public class GameManager : MonoBehaviour
 {
@@ -13,6 +15,8 @@ public class GameManager : MonoBehaviour
     [SerializeField] private PuzzleDefinition[] puzzleDefinitions;
     [SerializeField] private SimonManager simonManager;
     [SerializeField] private AnchoredCubeSwapper cubeSwapper;
+    [SerializeField] private GameObject prefabBar;
+    [SerializeField] private Transform playArea;
 
     public GamePhase CurrentPhase;
     private int currentPuzzleIndex = 0;
@@ -42,6 +46,19 @@ public class GameManager : MonoBehaviour
 
         puzzleDefinition = puzzleDefinitions[currentPuzzleIndex];
         ConfigurePuzzleType();
+        SetUpBars();
+    }
+
+    private void SetUpBars()
+    {
+        float startX = -0.675f;
+        for(int i = 0; i < 10; i++)
+        {
+            GameObject bar = Instantiate(prefabBar, playArea);
+            float offsetX = 0.15f;
+            bar.transform.position = new Vector3(startX + offsetX * i, 0f, 0f);
+        }
+        //bar.transform.location = n;
     }
 
     public List<PuzzleCube> GetCurrentBoard()
@@ -76,6 +93,7 @@ public class GameManager : MonoBehaviour
 
         if (cubeSwapper != null)
         {
+            cubeSwapper.ClearTargetDisplay();
             cubeSwapper.ClearBoard();
         }
     }
@@ -95,19 +113,31 @@ public class GameManager : MonoBehaviour
         Debug.Log($"Loaded puzzle: {puzzleDefinition.gameName}");
     }
 
-    public void StartGame()
+    public async void StartGame()
     {
         puzzleSolved = false;
         ClearBoards();
 
-        BoardDefinition solutionBoard = GenerateSolutionBoard();
-
-        if (puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
+        if (puzzleDefinition.IsSinglePlayerTargetMode())
         {
             CurrentPhase = GamePhase.PatternMatching;
-            _ = cubeSwapper.SetupBoard(player1Table, puzzleDefinition, solutionBoard);
+
+            BoardDefinition targetBoard = CreateBoardFromTargetPattern(puzzleDefinition);
+
+            if (cubeSwapper != null)
+            {
+                await cubeSwapper.SetupBoard(player1Table, puzzleDefinition, targetBoard);
+                cubeSwapper.BuildTargetDisplay(
+                    player1Table,
+                    puzzleDefinition,
+                    new Vector3(0f, 0.25f, -0.45f)
+                );
+            }
+
             return;
         }
+
+        BoardDefinition solutionBoard = GenerateSolutionBoard();
 
         CreatePlayerBoard(player1Table, solutionBoard, player1Cubes);
         CreatePlayerBoard(player2Table, solutionBoard, player2Cubes);
@@ -122,6 +152,38 @@ public class GameManager : MonoBehaviour
         CurrentPhase = GamePhase.PatternMatching;
         SetupPuzzle();
         SwitchPlayer();
+    }
+
+
+    private BoardDefinition CreateBoardFromTargetPattern(PuzzleDefinition def)
+    {
+        int cellCount = def.rows * def.columns;
+        BoardDefinition board = new BoardDefinition
+        {
+            cells = new CellDefinition[cellCount]
+        };
+
+        bool hasValidPattern = def.targetPattern != null && def.targetPattern.Length >= cellCount;
+
+        for (int i = 0; i < cellCount; i++)
+        {
+            CubeState state = hasValidPattern
+                ? def.targetPattern[i]
+                : GetRandomColourState();
+
+            board.cells[i] = new CellDefinition
+            {
+                active = true,
+                startingState = state
+            };
+        }
+
+        if (!hasValidPattern)
+        {
+            Debug.LogWarning($"PatternShift targetPattern is missing or smaller than {cellCount} cells; falling back to random states.");
+        }
+
+        return board;
     }
 
     public void SwitchPlayer()

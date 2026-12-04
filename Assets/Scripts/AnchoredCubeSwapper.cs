@@ -10,8 +10,8 @@ public class AnchoredCubeSwapper : MonoBehaviour
     [SerializeField] private PuzzleCube cubePrefab;
     [SerializeField] private float dragLiftHeight = 0.04f;
     [SerializeField] private float dragFollowLerp = 18f;
-    [SerializeField] private float maxDropDistance = 0.25f;
-
+    [SerializeField] private float maxDropDistance = 0.25f; 
+    private readonly List<GameObject> targetDisplayObjects = new();
     private readonly List<ARAnchor> slotAnchors = new();
     private readonly List<PuzzleCube> slotCubes = new();
 
@@ -211,6 +211,51 @@ public class AnchoredCubeSwapper : MonoBehaviour
                 Destroy(cube.gameObject);
         }
         slotCubes.Clear();
+    }
+
+    public void BuildTargetDisplay(Transform origin, PuzzleDefinition def, Vector3 localOffset)
+    {
+        ClearTargetDisplay();
+
+        if (def == null || cubePrefab == null || origin == null || def.targetPattern == null)
+            return;
+
+        int rows = def.rows;
+        int cols = def.columns;
+        float spacingX = def.slotSpacing.x * 0.6f;
+        float spacingZ = def.slotSpacing.y * 0.6f;
+        float width = (cols - 1) * spacingX;
+        float depth = (rows - 1) * spacingZ;
+
+        for (int i = 0; i < rows * cols && i < def.targetPattern.Length; i++)
+        {
+            int c = i % cols;
+            int r = i / cols;
+            Vector3 localPos = localOffset + new Vector3(c * spacingX - width * 0.5f, 0.55f, r * spacingZ - depth * 0.5f);
+            Vector3 worldPos = origin.TransformPoint(localPos);
+
+            PuzzleCube previewCube = Instantiate(cubePrefab, worldPos, origin.rotation, origin);
+            previewCube.transform.localScale = cubePrefab.transform.localScale * 0.6f;
+            previewCube.Initialise(new CubeData { active = true, state = def.targetPattern[i] });
+
+            // Disable colliders so the reference display cannot be dragged or tapped
+            foreach (Collider col in previewCube.GetComponentsInChildren<Collider>())
+            {
+                col.enabled = false;
+            }
+
+            targetDisplayObjects.Add(previewCube.gameObject);
+        }
+    }
+
+    public void ClearTargetDisplay()
+    {
+        foreach (GameObject go in targetDisplayObjects)
+        {
+            if (go != null)
+                Destroy(go);
+        }
+        targetDisplayObjects.Clear();
     }
 
     public async Task SetupBoard(Transform origin, PuzzleDefinition def, BoardDefinition targetBoard)

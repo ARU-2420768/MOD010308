@@ -11,6 +11,7 @@ public class PlayerManager : MonoBehaviour
     [SerializeField] private Camera arCamera;
     [SerializeField] private TextMeshPro player1Instructions;
     [SerializeField] private TextMeshPro player2Instructions;
+    [SerializeField] private TextMeshPro screenInstructions;
     [SerializeField] private GameObject player1StartButton;
     [SerializeField] private GameObject player2StartButton;
     [SerializeField] private TMP_Text player1MemorisedText;
@@ -69,14 +70,15 @@ public class PlayerManager : MonoBehaviour
     {
         if (IsPlayer1Active())
         {
-            player1Instructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
-            player2Instructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
+            screenInstructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
+            //player1Instructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
+            //player2Instructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
         }
         else
         {
-            player1Instructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
-            player2Instructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
-            
+            screenInstructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
+            //player1Instructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
+            //player2Instructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
         }
     }
 

@@ -55,4 +55,10 @@ public class PuzzleDefinition : ScriptableObject
     public Vector2 slotSpacing = new Vector2(0.2f, 0.3f);
 
     public CubeState[] targetPattern;
+
+    public bool IsSinglePlayerTargetMode()
+    {
+        return puzzleType == PuzzleType.PatternShift;
+    }
+
 }
