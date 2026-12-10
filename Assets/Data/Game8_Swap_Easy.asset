@@ -21,6 +21,7 @@ MonoBehaviour:
   instructionsPlayer2: Recreate the original colour pattern.  Change the cube colours
     until the board matches Player 1's board.
   puzzleType: 5
+  puzzleName: 2
   columns: 5
   rows: 1
   scrambleMoves: 10

@@ -11,6 +11,7 @@ public class PuzzleDefinition : ScriptableObject
     public string instructionsPlayer1;
     public string instructionsPlayer2;
     public PuzzleType puzzleType;
+    public PuzzleName puzzleName;
 
     [Header("Cubes Dimensions")]
     [Range(1, 5)]

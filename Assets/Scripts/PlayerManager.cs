@@ -3,206 +3,255 @@ using UnityEngine;
 
 public class PlayerManager : MonoBehaviour
 {
+    public static PlayerManager Instance { get; private set; }
 
-    private static PlayerManager playerManager;
-    public static PlayerManager Instance => playerManager;
-
+    [Header("World & References")]
     [SerializeField] private Transform wall;
     [SerializeField] private Camera arCamera;
-    [SerializeField] private TextMeshPro player1Instructions;
-    [SerializeField] private TextMeshPro player2Instructions;
+    [SerializeField] private GameManager gameManager;
+
+    [Header("Side Activate Buttons")]
+    [SerializeField] private ActivateButtonSide player1ActivateButton;
+    [SerializeField] private ActivateButtonSide player2ActivateButton;
+    [SerializeField] private TMP_Text player1ActivateLabel;
+    [SerializeField] private TMP_Text player2ActivateLabel;
+
+    [Header("Instructions & Prompts")]
     [SerializeField] private TextMeshProUGUI screenInstructions;
-    [SerializeField] private GameObject player1StartButton;
-    [SerializeField] private GameObject player2StartButton;
     [SerializeField] private TMP_Text player1MemorisedText;
     [SerializeField] private TMP_Text player2MemorisedText;
-    [SerializeField] private GameManager gameManager;
-    [SerializeField] private Material waitingMaterial; // Red
-    [SerializeField] private Material completedMaterial; // Green
 
-    //public bool Player1Active, Player2Active;
-    private bool Player1Active;
-    private bool Player2Active => !Player1Active;
+    [Header("Materials")]
+    [SerializeField] private Material waitingMaterial;
+    [SerializeField] private Material completedMaterial;
 
-    private bool player1IsMemorising;
-    public bool Player1IsMemorising => player1IsMemorising;
+    public PlayerPhase Player1Phase { get; private set; }
+    public PlayerPhase Player2Phase { get; private set; }
 
-    private bool playerHasMemorisedBoard;
-    public bool PlayerHasMemorisedBoard => playerHasMemorisedBoard;
+    private bool player1Active;
+    public bool Player2Active => !player1Active;
+    public Player ActivePlayer => player1Active ? Player.Player1 : Player.Player2;
+    public PlayerPhase ActivePlayerPhase => player1Active ? Player1Phase : Player2Phase;
 
-    // When turn ends switch handover to true so the code can DetermineWhichPlayer()
-    private bool handOverPhase = false;
-
-    private bool gameInProgress = false;
-
-    public bool GameInProgress => gameInProgress;
+    public bool Player1IsMemorising { get; private set; }
+    public bool PlayerHasMemorisedBoard { get; private set; }
+    public bool GameInProgress { get; private set; }
 
     private void Awake()
     {
-        if (playerManager == null)
+        if (Instance != null && Instance != this)
         {
-            playerManager = this;
+            Destroy(gameObject);
+            return;
         }
+        Instance = this;
     }
 
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
+    private void Start()
     {
-        player1IsMemorising = Player1Active;
-        Debug.Log($"Memorising Player = {(player1IsMemorising ? "Player1" : "Player2")}");
-        DetermineWhichPlayer();
-        TurnOnPlayersStartTurnButtons();
+        DeterminePlayerFromWall();
+        Player1IsMemorising = player1Active;
+        Player1Phase = player1Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
+        Player2Phase = player1Active ? PlayerPhase.Waiting : PlayerPhase.StartGame;
+        RefreshUI();
     }
 
-    // Update is called once per frame
-    void Update()
-    {
-        if(handOverPhase)
-            DetermineWhichPlayer();
-    }
+    public bool IsPlayer1Active() => player1Active;
 
-    public bool IsPlayer1Active()
-    {
-        return Player1Active;
-    }
+    public bool IsPlayerTurn(Player player) =>
+        (player == Player.Player1 && player1Active) || (player == Player.Player2 && Player2Active);
 
-    private void DisplayInstructions()
+    public bool CurrentPlayerIsMemorising() => player1Active == Player1IsMemorising;
+
+    public PlayerPhase GetPlayerPhase(Player player) =>
+        player == Player.Player1 ? Player1Phase : Player2Phase;
+
+    public void SetPlayerPhase(Player player, PlayerPhase phase)
     {
-        if (IsPlayer1Active())
-        {
-            screenInstructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
-            //player1Instructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
-            //player2Instructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
-        }
+        if (player == Player.Player1)
+            Player1Phase = phase;
         else
+            Player2Phase = phase;
+    }
+
+    public void OnActivateButtonPressed(GameObject clickedButton = null)
+    {
+        Player owner = ResolveButtonOwner(clickedButton);
+        if (!IsPlayerTurn(owner))
+            return;
+
+        switch (GetPlayerPhase(owner))
         {
-            screenInstructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
-            //player1Instructions.text = gameManager._puzzleDefinition.instructionsPlayer2;
-            //player2Instructions.text = gameManager._puzzleDefinition.instructionsPlayer1;
+            case PlayerPhase.Waiting:
+            case PlayerPhase.StartGame:
+                StartRoundForActivePlayer();
+                break;
+
+            case PlayerPhase.Memorising:
+                ConfirmBoardMemorised();
+                SetPlayerPhase(owner, PlayerPhase.Choosing);
+                RefreshUI();
+                break;
+
+            case PlayerPhase.Choosing:
+                SetPlayerPhase(owner, PlayerPhase.EndTurn);
+                RefreshUI();
+                break;
+
+            case PlayerPhase.EndTurn:
+                SwitchPlayer();
+                break;
         }
     }
 
-    private void OnMouseDown()
+    public void StartRoundForActivePlayer()
     {
-        SwitchPlayer();
-    }
+        Player1IsMemorising = player1Active;
+        PlayerHasMemorisedBoard = false;
+        GameInProgress = true;
+        SetPlayerPhase(ActivePlayer, PlayerPhase.Memorising);
 
+        if (gameManager != null)
+            gameManager.StartGame();
 
-    private void DetermineWhichPlayer()
-    {
-        Vector3 p = wall.InverseTransformPoint(arCamera.transform.position);
-        Player1Active = p.z < 0f;
-
-        Debug.Log($"Player 1 active is: {Player1Active}, Player 2 active is: {Player2Active}.");
-    }
-
-    public void SwitchPlayer()
-    {
-        Player1Active = !Player1Active;
-        Debug.Log($"Player 1 active is: {Player1Active}, Player 2 active is: {Player2Active}.");
-        TurnOnPlayersStartTurnButtons();
-        gameManager.SwitchPlayer();
-    }
-
-    public bool IsPlayerTurn(Player player)
-    {
-        return (player == Player.Player1 && Player1Active) || (player == Player.Player2 && Player2Active);
-    }
-
-    public void StartGame()
-    {
-        player1IsMemorising = Player1Active;
-
-        playerHasMemorisedBoard = false;
-        UpdateMemorisedButtonText();
-        Debug.Log($"Player 1 game started is {Player1Active}; Player 2 game started is {Player2Active};");
-        gameInProgress = true;
-        TurnOnPlayersStartTurnButtons();
-        DisplayInstructions();
-        gameManager.StartGame();
-    }
-
-
-    private void UpdateMemorisedButtonText()
-    {
-        player1MemorisedText.text = "";
-        player2MemorisedText.text = "";
-
-        if (CurrentPlayerIsMemorising())
-        {
-            if (Player1Active)
-            {
-                player1MemorisedText.text = "Click when you have memorised";
-            }
-            else
-            {
-                player2MemorisedText.text = "Click when you have memorised";
-            }
-        }
+        RefreshUI();
     }
 
     public void ConfirmBoardMemorised()
     {
         if (!CurrentPlayerIsMemorising())
-        {
-            Debug.Log("Only the memorising player can press this.");
             return;
-        }
 
-        playerHasMemorisedBoard = true;
-        #if UNITY_IOS || UNITY_ANDROID
-            Handheld.Vibrate();
-        #endif
+        PlayerHasMemorisedBoard = true;
+#if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+#endif
+    }
+
+    public void SwitchPlayer()
+    {
+        Player previousPlayer = ActivePlayer;
+        player1Active = !player1Active;
+
+        SetPlayerPhase(previousPlayer, PlayerPhase.Waiting);
+        SetPlayerPhase(ActivePlayer, GameInProgress ? PlayerPhase.Choosing : PlayerPhase.StartGame);
+
+        if (gameManager != null)
+            gameManager.SwitchPlayer();
+
+        RefreshUI();
     }
 
     public void PuzzleSolved()
     {
-        gameInProgress = false;
-
-        TurnOnPlayersStartTurnButtons();
+        GameInProgress = false;
+        Player1Phase = player1Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
+        Player2Phase = Player2Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
+        RefreshUI();
     }
 
-    private void TurnOnPlayersStartTurnButtons()
+    public void RefreshUI()
     {
+        UpdateInstructions();
+        UpdateMemorisedPrompts();
+        UpdateButton(Player.Player1, player1ActivateButton, player1ActivateLabel, Player1Phase);
+        UpdateButton(Player.Player2, player2ActivateButton, player2ActivateLabel, Player2Phase);
+    }
 
-        if (gameInProgress)
+    private void DeterminePlayerFromWall()
+    {
+        if (wall == null || arCamera == null)
+            return;
+
+        Vector3 localCam = wall.InverseTransformPoint(arCamera.transform.position);
+        player1Active = localCam.z < 0f;
+    }
+
+    private Player ResolveButtonOwner(GameObject clickedButton)
+    {
+        if (clickedButton != null)
         {
+            ActivateButtonSide side = clickedButton.GetComponentInParent<ActivateButtonSide>();
+            if (side != null)
+                return side.ownerPlayer;
 
-            SetStartButtonVisible(player1StartButton, false);
-            SetStartButtonVisible(player2StartButton, false);
+            if (wall != null)
+                return wall.InverseTransformPoint(clickedButton.transform.position).z < 0f ? Player.Player1 : Player.Player2;
+        }
+
+        return ActivePlayer;
+    }
+
+    private void UpdateInstructions()
+    {
+        if (screenInstructions == null || gameManager == null || gameManager._puzzleDefinition == null)
+            return;
+
+        screenInstructions.text = player1Active
+            ? gameManager._puzzleDefinition.instructionsPlayer1
+            : gameManager._puzzleDefinition.instructionsPlayer2;
+    }
+
+    private void UpdateMemorisedPrompts()
+    {
+        if (player1MemorisedText != null)
+            player1MemorisedText.text = "";
+        if (player2MemorisedText != null)
+            player2MemorisedText.text = "";
+
+        if (!CurrentPlayerIsMemorising())
+            return;
+
+        const string prompt = "Click when you have memorised";
+        if (player1Active && player1MemorisedText != null)
+            player1MemorisedText.text = prompt;
+        else if (Player2Active && player2MemorisedText != null)
+            player2MemorisedText.text = prompt;
+    }
+
+    private void UpdateButton(Player player, ActivateButtonSide button, TMP_Text label, PlayerPhase phase)
+    {
+        bool isTurn = IsPlayerTurn(player);
+
+        if (button != null && waitingMaterial != null && completedMaterial != null)
+        {
+            Renderer rend = button.GetComponentInChildren<Renderer>();
+            if (rend != null)
+                rend.material = isTurn ? completedMaterial : waitingMaterial;
+        }
+
+        TMP_Text targetLabel = label != null
+            ? label
+            : (button != null ? button.GetComponentInChildren<TMP_Text>(true) : null);
+
+        if (targetLabel == null)
+        {
+            string buttonPath = button != null ? button.gameObject.name : "NULL";
+            int childCount = button != null ? button.transform.childCount : 0;
+            string firstChildName = (button != null && childCount > 0) ? button.transform.GetChild(0).name : "none";
+            Debug.LogWarning($"[PlayerManager] No TMP_Text found under button='{buttonPath}', children={childCount}, firstChild='{firstChildName}'");
             return;
         }
 
-
-        SetStartButtonVisible(player1StartButton, Player1Active);
-        SetStartButtonVisible(player2StartButton, Player2Active);
-        SetButtonMaterial(player1StartButton, Player1Active);
-        SetButtonMaterial(player2StartButton, Player2Active);
-        
-    }
-
-    private void SetButtonMaterial(GameObject button, bool active)
-    {
-        button.GetComponent<Renderer>().material = active ?completedMaterial: waitingMaterial;
-    }
-
-    private void SetStartButtonVisible(GameObject startButton, bool visible)
-    {
-        Renderer[] renderers = startButton.GetComponentsInChildren<Renderer>(true);
-        foreach (Renderer renderer in renderers)
+        if (!isTurn || phase == PlayerPhase.Waiting)
         {
-            renderer.enabled = visible;
+            targetLabel.text = "Waiting";
+            return;
         }
-        foreach (Collider collider in startButton.GetComponentsInChildren<Collider>(true))
+
+        PuzzleName puzzle = (gameManager != null && gameManager._puzzleDefinition != null)
+            ? gameManager._puzzleDefinition.puzzleName
+            : PuzzleName.SystemCalibration;
+
+        targetLabel.text = phase switch
         {
-            collider.enabled = visible;
-        }
+            PlayerPhase.StartGame => puzzle.StartString(),
+            PlayerPhase.Memorising => puzzle.StartConfirm(),
+            PlayerPhase.Choosing => "End Selection",
+            PlayerPhase.EndTurn => puzzle.StartPassTurn(),
+            _ => "Activate"
+        };
+
+        Debug.Log($"[PlayerManager] Set {targetLabel.name} ({player}, {phase}) -> '{targetLabel.text}'");
     }
-
-    public bool CurrentPlayerIsMemorising()
-    {
-        return Player1Active == player1IsMemorising;
-    }
-
-
 }

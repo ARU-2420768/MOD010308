@@ -18,6 +18,11 @@ public class GameManager : MonoBehaviour
     [SerializeField] private GameObject prefabBar;
     [SerializeField] private Transform playArea;
 
+    [SerializeField] private TextMeshPro GameType_Player1;
+    [SerializeField] private TextMeshPro GameType_Player2;
+
+
+
     public GamePhase CurrentPhase;
     private int currentPuzzleIndex = 0;
     private PuzzleDefinition puzzleDefinition;
@@ -34,6 +39,8 @@ public class GameManager : MonoBehaviour
     {
         if (gameManager == null)
             gameManager = this;
+        if (puzzleDefinition == null && puzzleDefinitions != null && puzzleDefinitions.Length > 0)
+            puzzleDefinition = puzzleDefinitions[currentPuzzleIndex];
     }
 
     private void Start()
@@ -48,6 +55,16 @@ public class GameManager : MonoBehaviour
         ConfigurePuzzleType();
         SetUpBars();
     }
+
+    public PuzzleName CurrentPuzzleName => puzzleDefinition == null
+        ? PuzzleName.SystemCalibration
+        : puzzleDefinition.puzzleType switch
+        {
+            PuzzleType.ColourMatch or PuzzleType.SoundMatch or PuzzleType.HapticMatch => PuzzleName.SystemCalibration,
+            PuzzleType.Simon => PuzzleName.SignalRelay,
+            PuzzleType.PatternShift => PuzzleName.GridReconstruction,
+            _ => PuzzleName.SystemCalibration
+        };
 
     private void SetUpBars()
     {
@@ -112,8 +129,9 @@ public class GameManager : MonoBehaviour
             currentPuzzleIndex = 0;
             return;
         }
-
         ChangePuzzleDefinition(puzzleDefinitions[currentPuzzleIndex]);
+        if (playerManager != null)
+            playerManager.RefreshUI();
         Debug.Log($"Loaded puzzle: {puzzleDefinition.gameName}");
     }
 
@@ -124,6 +142,7 @@ public class GameManager : MonoBehaviour
 
         if (puzzleDefinition.IsSinglePlayerTargetMode())
         {
+            Debug.Log($"[GameManager] Starting PatternShift. cubeSwapper={(cubeSwapper != null ? cubeSwapper.name : "NULL")}, player1Table={(player1Table != null ? player1Table.name : "NULL")}");
             CurrentPhase = GamePhase.PatternMatching;
 
             BoardDefinition targetBoard = CreateBoardFromTargetPattern(puzzleDefinition);
@@ -220,22 +239,27 @@ public class GameManager : MonoBehaviour
         {
             case PuzzleType.ColourMatch:
                 feedbackSystem = new ColourFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SystemCalibration.ToDisplayString();
                 break;
 
             case PuzzleType.SoundMatch:
                 feedbackSystem = new SoundFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SystemCalibration.ToDisplayString();
                 break;
 
             case PuzzleType.HapticMatch:
                 feedbackSystem = new HapticFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SystemCalibration.ToDisplayString();
                 break;
 
             case PuzzleType.Simon:
                 feedbackSystem = new SimonFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SignalRelay.ToDisplayString();
                 break;
 
             case PuzzleType.PatternShift:
                 feedbackSystem = new ColourFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.GridReconstruction.ToDisplayString();
                 break;
         }
     }
@@ -431,6 +455,7 @@ public class GameManager : MonoBehaviour
                 0.55f,
                 z
             );
+            cube.transform.localRotation = Quaternion.identity;
 
             PuzzleCube puzzleCube = cube.GetComponent<PuzzleCube>();
 

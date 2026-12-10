@@ -3,79 +3,199 @@ using UnityEngine;
 
 public class PuzzleCube : MonoBehaviour
 {
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int PatternTexId = Shader.PropertyToID("_PatternTex");
+    private static readonly int PatternTintId = Shader.PropertyToID("_PatternTint");
+    private static readonly int HighlightId = Shader.PropertyToID("_Highlight");
+
     public CubeData Data;
+    public CubeMaterialData MaterialData { get; private set; }
 
     public int CubeIndex;
-    private Color originalColour;
+
+    [Header("Colour & Pattern Visuals")]
+    [SerializeField] private Color[] fiveColours = new Color[5]
+    {
+        Color.red,
+        Color.green,
+        Color.blue,
+        Color.yellow,
+        new Color(0.12f, 0.12f, 0.12f, 1f)
+    };
+    [SerializeField] private Texture2D[] fivePatterns = new Texture2D[5];
+    [SerializeField] private Color lightPatternTint = Color.white;
+    [SerializeField] private Color darkPatternTint = new Color(0.12f, 0.12f, 0.12f, 1f);
+    [SerializeField] private float highlightBoostAmount = 0.3f;
+
+    [Header("Audio")]
+    [SerializeField] private AudioClip beepClip;
 
     private Renderer cubeRenderer;
-
     private AudioSource audioSource;
-
-    [SerializeField] private AudioClip beepClip;
+    private MaterialPropertyBlock propBlock;
+    private bool hasCustomStyle;
+    private bool isHighlighted;
 
     private void Awake()
     {
-        cubeRenderer = GetComponent<Renderer>();
-        audioSource = GetComponent<AudioSource>();
-        originalColour = cubeRenderer.material.color;
+        EnsureComponents();
+    }
+
+    private void EnsureComponents()
+    {
+        if (cubeRenderer == null)
+            cubeRenderer = GetComponent<Renderer>();
+
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
+        if (propBlock == null)
+            propBlock = new MaterialPropertyBlock();
     }
 
     public void Normal()
     {
+        isHighlighted = false;
         ShowColour();
     }
+
     public void Highlight()
     {
-        cubeRenderer.material.color = Color.cyan;
-
+        isHighlighted = true;
+        ApplyVisualBlock();
         PlaySound();
     }
+
     public void Initialise(CubeData data)
     {
+        EnsureComponents();
         Data = data;
+        isHighlighted = false;
+        hasCustomStyle = false;
+
+        int fallbackIndex = StateToIndex(data.state);
+        MaterialData = new CubeMaterialData
+        {
+            state = data.state,
+            style = new CubeStyleData(fallbackIndex, 0)
+        };
+
         ShowColour();
+    }
+
+    public void ApplyMaterialData(CubeMaterialData materialData)
+    {
+        EnsureComponents();
+        MaterialData = materialData;
+        if (materialData != null)
+        {
+            Data.state = materialData.state;
+            hasCustomStyle = true;
+        }
+        ApplyVisualBlock();
     }
 
     public void CycleColour()
     {
         int stateCount = System.Enum.GetValues(typeof(CubeState)).Length;
-
         Data.state = (CubeState)(((int)Data.state + 1) % stateCount);
-
+        hasCustomStyle = false;
         ShowColour();
     }
 
     public void ShowColour()
     {
         Debug.Log($"Updating visual to {Data.state}");
+        EnsureComponents();
+
+        if (!hasCustomStyle)
+        {
+            int idx = StateToIndex(Data.state);
+            MaterialData = new CubeMaterialData
+            {
+                state = Data.state,
+                style = new CubeStyleData(idx, MaterialData != null ? MaterialData.style.patternIndex : 0)
+            };
+        }
+
+        ApplyVisualBlock();
+    }
+
+    private void ApplyVisualBlock()
+    {
+        EnsureComponents();
+        if (cubeRenderer == null || propBlock == null)
+            return;
+
+        Color baseCol = GetResolvedBaseColour();
+        Texture2D patTex = GetResolvedPatternTexture();
+
+        cubeRenderer.GetPropertyBlock(propBlock);
+        propBlock.SetColor(BaseColorId, baseCol);
+
+        if (patTex != null)
+            propBlock.SetTexture(PatternTexId, patTex);
+
+        float luminance = 0.2126f * baseCol.r + 0.7152f * baseCol.g + 0.0722f * baseCol.b;
+        Color tint = luminance < 0.35f ? lightPatternTint : darkPatternTint;
+        propBlock.SetColor(PatternTintId, tint);
+        propBlock.SetFloat(HighlightId, isHighlighted ? highlightBoostAmount : 0f);
+
+        cubeRenderer.SetPropertyBlock(propBlock);
+    }
+
+    private Color GetResolvedBaseColour()
+    {
+        if (hasCustomStyle && MaterialData != null && fiveColours != null && fiveColours.Length > 0)
+        {
+            int cIdx = Mathf.Clamp(MaterialData.style.colourIndex, 0, fiveColours.Length - 1);
+            return fiveColours[cIdx];
+        }
+
         switch (Data.state)
         {
             case CubeState.Red:
-                cubeRenderer.material.color = Color.red;
-                break;
-
+                return fiveColours != null && fiveColours.Length > 0 ? fiveColours[0] : Color.red;
             case CubeState.Green:
-                cubeRenderer.material.color = Color.green;
-                break;
-
+                return fiveColours != null && fiveColours.Length > 1 ? fiveColours[1] : Color.green;
             case CubeState.Blue:
-                cubeRenderer.material.color = Color.blue;
-                break;
-
+                return fiveColours != null && fiveColours.Length > 2 ? fiveColours[2] : Color.blue;
             case CubeState.Yellow:
-                cubeRenderer.material.color = Color.yellow;
-                break;
+                return fiveColours != null && fiveColours.Length > 3 ? fiveColours[3] : Color.yellow;
             case CubeState.Black:
-                cubeRenderer.material.color = Color.black;
-                break;
+                return fiveColours != null && fiveColours.Length > 4 ? fiveColours[4] : Color.black;
+            default:
+                return Color.white;
         }
     }
 
+    private Texture2D GetResolvedPatternTexture()
+    {
+        if (MaterialData == null || fivePatterns == null || fivePatterns.Length == 0)
+            return null;
 
+        int pIdx = Mathf.Clamp(MaterialData.style.patternIndex, 0, fivePatterns.Length - 1);
+        return fivePatterns[pIdx];
+    }
+
+    private int StateToIndex(CubeState state)
+    {
+        switch (state)
+        {
+            case CubeState.Red: return 0;
+            case CubeState.Green: return 1;
+            case CubeState.Blue: return 2;
+            case CubeState.Yellow: return 3;
+            case CubeState.Black: return 4;
+            default: return 0;
+        }
+    }
 
     public void PlaySound()
     {
+        if (audioSource == null || beepClip == null)
+            return;
+
         switch (Data.state)
         {
             case CubeState.Red:
@@ -169,5 +289,4 @@ public class PuzzleCube : MonoBehaviour
                 break;
         }
     }
-
 }

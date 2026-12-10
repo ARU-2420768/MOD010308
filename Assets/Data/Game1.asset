@@ -12,23 +12,32 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ab4a91423ae7b9248b7e53f4e3365ac6, type: 3}
   m_Name: Game1
   m_EditorClassIdentifier: Assembly-CSharp::PuzzleDefinition
-  gameName: Easy Game 1
+  gameName: Signal Calibration 1
+  unlockObjective: 
+  unlockStageNumber: 1
   gameLevel: 0
   instructionsPlayer1: Memorise the colour pattern.  Remember the colour and position
     of every cube.  Press End Turn when you are ready.
   instructionsPlayer2: Recreate the original colour pattern.  Change the cube colours
     until the board matches Player 1's board.
-  solutionBoard: 
-  scrambleMoves: 10
   puzzleType: 0
-  winCondition: 0
+  puzzleName: 0
   columns: 1
   rows: 1
-  solutionBoardDefinition:
-    cells:
-    - active: 1
-      startingState: 0
-    - active: 1
-      startingState: 1
-    - active: 1
-      startingState: 2
+  scrambleMoves: 10
+  winCondition: 0
+  wallDamage: 5
+  simonSequenceLength: 5
+  targetRounds: 10
+  startingTimer: 8
+  timerReductionPerRound: 0.5
+  minimumTimer: 2
+  simonFlashDuration: 0.5
+  simonPauseDuration: 0.25
+  randomiseSequence: 1
+  useAnchoredSlots: 1
+  swapScrambleMoves: 3
+  maxSwapMoves: 0
+  swapDuration: 0.2
+  slotSpacing: {x: 0.2, y: 0.3}
+  targetPattern: 00000000

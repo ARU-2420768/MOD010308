@@ -10,10 +10,18 @@ public class AnchoredCubeSwapper : MonoBehaviour
     [SerializeField] private PuzzleCube cubePrefab;
     [SerializeField] private float dragLiftHeight = 0.04f;
     [SerializeField] private float dragFollowLerp = 18f;
-    [SerializeField] private float maxDropDistance = 0.25f; 
+    [SerializeField] private float maxDropDistance = 0.25f;
+    [SerializeField] private float surfaceOffset = 0.0005f;
+
+    [Header("Runtime Colour & Pattern Pool")]
+    [SerializeField] private int colourCount = 5;
+    [SerializeField] private int patternCount = 5;
+
     private readonly List<GameObject> targetDisplayObjects = new();
     private readonly List<ARAnchor> slotAnchors = new();
     private readonly List<PuzzleCube> slotCubes = new();
+    private readonly List<CubeStyleData> roundTargetStyles = new();
+    private readonly List<CubeStyleData> roundStartingStyles = new();
 
     private PuzzleCube draggedCube;
     private int draggedSlotIndex = -1;
@@ -213,32 +221,67 @@ public class AnchoredCubeSwapper : MonoBehaviour
         slotCubes.Clear();
     }
 
+    private void EnsureRoundStyles(int slotCount)
+    {
+        if (slotCount <= 0)
+            return;
+
+        if (roundTargetStyles.Count == slotCount && roundStartingStyles.Count == slotCount)
+            return;
+
+        GridStyleGenerator.GenerateRoundStyles(
+            slotCount: slotCount,
+            colourCount: colourCount,
+            patternCount: patternCount,
+            out List<CubeStyleData> generatedTargets,
+            out List<CubeStyleData> generatedStarts
+        );
+
+        roundTargetStyles.Clear();
+        roundTargetStyles.AddRange(generatedTargets);
+
+        roundStartingStyles.Clear();
+        roundStartingStyles.AddRange(generatedStarts);
+    }
+
     public void BuildTargetDisplay(Transform origin, PuzzleDefinition def, Vector3 localOffset)
     {
         ClearTargetDisplay();
 
         if (def == null || cubePrefab == null || origin == null || def.targetPattern == null)
+        {
+            Debug.LogWarning($"[AnchoredCubeSwapper] BuildTargetDisplay skipped: def={(def != null)}, prefab={(cubePrefab != null)}, origin={(origin != null)}, pattern={(def?.targetPattern != null)}");
             return;
+        }
+
+        Debug.Log($"[AnchoredCubeSwapper] BuildTargetDisplay origin='{origin.name}' pos={origin.position} rot={origin.rotation.eulerAngles} scale={origin.lossyScale} localOffset={localOffset} surfaceOffset={surfaceOffset}");
 
         int rows = def.rows;
         int cols = def.columns;
+        int totalSlots = Mathf.Min(rows * cols, def.targetPattern.Length);
+        EnsureRoundStyles(totalSlots);
+
         float spacingX = def.slotSpacing.x * 0.6f;
         float spacingZ = def.slotSpacing.y * 0.6f;
         float width = (cols - 1) * spacingX;
         float depth = (rows - 1) * spacingZ;
 
-        for (int i = 0; i < rows * cols && i < def.targetPattern.Length; i++)
+        for (int i = 0; i < totalSlots; i++)
         {
             int c = i % cols;
             int r = i / cols;
-            Vector3 localPos = localOffset + new Vector3(c * spacingX - width * 0.5f, 0.55f, r * spacingZ - depth * 0.5f);
+            Vector3 localPos = localOffset + new Vector3(c * spacingX - width * 0.5f, surfaceOffset, r * spacingZ - depth * 0.5f);
             Vector3 worldPos = origin.TransformPoint(localPos);
 
             PuzzleCube previewCube = Instantiate(cubePrefab, worldPos, origin.rotation, origin);
             previewCube.transform.localScale = cubePrefab.transform.localScale * 0.6f;
-            previewCube.Initialise(new CubeData { active = true, state = def.targetPattern[i] });
 
-            // Disable colliders so the reference display cannot be dragged or tapped
+            CubeStyleData targetStyle = i < roundTargetStyles.Count ? roundTargetStyles[i] : default;
+            previewCube.Initialise(new CubeData { active = true, state = def.targetPattern[i] });
+            previewCube.ApplyMaterialData(new CubeMaterialData { state = def.targetPattern[i], style = targetStyle });
+
+            Debug.Log($"[AnchoredCubeSwapper] TargetCube[{i}] localPos={localPos} worldPos={worldPos} rot={previewCube.transform.rotation.eulerAngles} lossyScale={previewCube.transform.lossyScale} style=({targetStyle.colourIndex},{targetStyle.patternIndex})");
+
             foreach (Collider col in previewCube.GetComponentsInChildren<Collider>())
             {
                 col.enabled = false;
@@ -263,28 +306,42 @@ public class AnchoredCubeSwapper : MonoBehaviour
         ClearBoard();
 
         if (def == null || cubePrefab == null || origin == null)
+        {
+            Debug.LogWarning($"[AnchoredCubeSwapper] SetupBoard skipped: def={(def != null)}, prefab={(cubePrefab != null)}, origin={(origin != null)}");
             return;
+        }
+
+        Debug.Log($"[AnchoredCubeSwapper] SetupBoard origin='{origin.name}' pos={origin.position} rot={origin.rotation.eulerAngles} scale={origin.lossyScale} useAnchoredSlots={def.useAnchoredSlots} anchorManager={(anchorManager != null)} surfaceOffset={surfaceOffset}");
 
         int rows = def.rows;
         int cols = def.columns;
+        int totalSlots = rows * cols;
+        EnsureRoundStyles(totalSlots);
+
         float spacingX = def.slotSpacing.x;
         float spacingZ = def.slotSpacing.y;
         float width = (cols - 1) * spacingX;
         float depth = (rows - 1) * spacingZ;
 
         List<Pose> poses = new();
-        for (int i = 0; i < rows * cols; i++)
+        for (int i = 0; i < totalSlots; i++)
         {
             int c = i % cols;
             int r = i / cols;
-            Vector3 localPos = new Vector3(c * spacingX - width * 0.5f, 0.55f, r * spacingZ - depth * 0.5f);
+            float cubeHalfHeightWorld = 0.05f;
+            float localY = 0.5f + (cubeHalfHeightWorld + surfaceOffset) / Mathf.Max(0.0001f, origin.lossyScale.y);
+            Vector3 localPos = new Vector3(c * spacingX - width * 0.5f, localY, r * spacingZ - depth * 0.5f);
+
             Vector3 worldPos = origin.TransformPoint(localPos);
             poses.Add(new Pose(worldPos, origin.rotation));
+            Debug.Log($"[AnchoredCubeSwapper] Pose[{i}] localPos={localPos} worldPos={worldPos} originRot={origin.rotation.eulerAngles}");
         }
 
         for (int i = 0; i < poses.Count; i++)
         {
             Transform parentTransform = origin;
+            bool anchored = false;
+
             if (def.useAnchoredSlots && anchorManager != null)
             {
                 var anchorResult = await anchorManager.TryAddAnchorAsync(poses[i]);
@@ -292,6 +349,11 @@ public class AnchoredCubeSwapper : MonoBehaviour
                 {
                     slotAnchors.Add(anchorResult.value);
                     parentTransform = anchorResult.value.transform;
+                    anchored = true;
+                }
+                else
+                {
+                    Debug.LogWarning($"[AnchoredCubeSwapper] Slot[{i}] anchor failed status={anchorResult.status}; using origin='{origin.name}'");
                 }
             }
 
@@ -304,50 +366,14 @@ public class AnchoredCubeSwapper : MonoBehaviour
                 ? targetBoard.cells[i].startingState
                 : CubeState.Red;
 
+            CubeStyleData startStyle = i < roundStartingStyles.Count ? roundStartingStyles[i] : default;
+
+            Debug.Log($"[AnchoredCubeSwapper] SlotCube[{i}] anchored={anchored} parent='{parentTransform.name}' parentRot={parentTransform.rotation.eulerAngles} cubePos={cube.transform.position} cubeRot={cube.transform.rotation.eulerAngles} lossyScale={cube.transform.lossyScale} style=({startStyle.colourIndex},{startStyle.patternIndex})");
+
             cube.Initialise(new CubeData { active = true, state = initialState });
+            cube.ApplyMaterialData(new CubeMaterialData { state = initialState, style = startStyle });
             slotCubes.Add(cube);
         }
-
-        ScrambleBySwaps(Mathf.Min(def.swapScrambleMoves, slotCubes.Count > 1 ? def.swapScrambleMoves : 0));
-    }
-
-    private void ScrambleBySwaps(int moves)
-    {
-        if (slotCubes.Count < 2 || moves <= 0)
-            return;
-
-        for (int m = 0; m < moves; m++)
-        {
-            int a = Random.Range(0, slotCubes.Count);
-            int b = Random.Range(0, slotCubes.Count - 1);
-            if (b >= a) b++;
-
-            SwapImmediate(a, b);
-        }
-    }
-
-    private void SwapImmediate(int indexA, int indexB)
-    {
-        PuzzleCube cubeA = slotCubes[indexA];
-        PuzzleCube cubeB = slotCubes[indexB];
-
-        slotCubes[indexA] = cubeB;
-        slotCubes[indexB] = cubeA;
-
-        cubeA.CubeIndex = indexB;
-        cubeB.CubeIndex = indexA;
-
-        Transform anchorA = slotAnchors.Count > indexA && slotAnchors[indexA] != null
-            ? slotAnchors[indexA].transform
-            : cubeA.transform.parent;
-        Transform anchorB = slotAnchors.Count > indexB && slotAnchors[indexB] != null
-            ? slotAnchors[indexB].transform
-            : cubeB.transform.parent;
-
-        cubeA.transform.SetParent(anchorB, false);
-        cubeB.transform.SetParent(anchorA, false);
-        cubeA.transform.localPosition = Vector3.zero;
-        cubeB.transform.localPosition = Vector3.zero;
     }
 
     public bool MatchesPattern(CubeState[] pattern)
@@ -364,4 +390,17 @@ public class AnchoredCubeSwapper : MonoBehaviour
         return true;
     }
 
+    public bool MatchesRoundStyle()
+    {
+        if (roundTargetStyles.Count != slotCubes.Count)
+            return false;
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null || !slotCubes[i].MaterialData.style.Matches(roundTargetStyles[i]))
+                return false;
+        }
+
+        return true;
+    }
 }

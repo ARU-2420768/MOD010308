@@ -11,6 +11,7 @@ TagManager:
   - StartGame
   - ChooseLevel
   - Memorised
+  - ActivateButton
   layers:
   - Default
   - TransparentFX
