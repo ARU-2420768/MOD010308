@@ -5,11 +5,21 @@ public class TimerManager : MonoBehaviour
 {
     [SerializeField] private TMP_Text timerText;
 
+    public static TimerManager Instance {get; private set;}
+
     private float remainingTime = 900f;
 
     public float RemainingTime => remainingTime;
 
     private bool timerRunning = true;
+
+    private void Awake()
+    {
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+    }
 
     private void Update()
     {

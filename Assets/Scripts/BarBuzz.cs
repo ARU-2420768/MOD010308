@@ -8,12 +8,18 @@ public class BarBuzz : MonoBehaviour
     [SerializeField] private float scalePulseAmount = 0.08f;
     [SerializeField] private float flickerAmount = 0.15f;
 
+    [Header("Hit Penalty")]
+    [SerializeField] private float penaltySeconds = 15f;
+    [SerializeField] private float hitCooldown = 1.0f;
+    [SerializeField] private string playerTag = "Player";
+    [SerializeField] private Camera mainCamera;
 
     private Renderer barRenderer;
     private MaterialPropertyBlock materialPropertyBlock;
     private Vector3 baseScale;
     private Color baseColour;
     private float phaseOffset;
+    private float lastHitTime = -999f;
     private static readonly int BaseColourID = Shader.PropertyToID("_BaseColour");
 
     private void Awake()
@@ -58,7 +64,30 @@ public class BarBuzz : MonoBehaviour
         }
     }
 
+    private void OnTriggerEnter(Collider other)
+    {
+        if(other.tag != "MainCamera")
+            return;
 
+        if (Time.time - lastHitTime < hitCooldown)
+            return;
+
+        lastHitTime = Time.time;
+
+        TimerManager timer = FindFirstObjectByType<TimerManager>();
+        if (timer != null)
+        {
+            timer.AddPenalty(penaltySeconds);
+            #if UNITY_IOS || UNITY_ANDROID
+                Handheld.Vibrate();
+            #endif
+            Debug.Log($"Player hit bar '{gameObject.name}': -{penaltySeconds}s");
+        }
+        else
+        {
+            Debug.LogWarning("BarBuzz: No TimerManager found in scene.");
+        }
+    }
     
 
 }

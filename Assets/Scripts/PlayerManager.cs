@@ -11,7 +11,7 @@ public class PlayerManager : MonoBehaviour
     [SerializeField] private Camera arCamera;
     [SerializeField] private TextMeshPro player1Instructions;
     [SerializeField] private TextMeshPro player2Instructions;
-    [SerializeField] private TextMeshPro screenInstructions;
+    [SerializeField] private TextMeshProUGUI screenInstructions;
     [SerializeField] private GameObject player1StartButton;
     [SerializeField] private GameObject player2StartButton;
     [SerializeField] private TMP_Text player1MemorisedText;

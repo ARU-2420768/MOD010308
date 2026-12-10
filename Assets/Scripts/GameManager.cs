@@ -51,13 +51,17 @@ public class GameManager : MonoBehaviour
 
     private void SetUpBars()
     {
-        float startX = -0.675f;
-        for(int i = 0; i < 10; i++)
+        float startX = -0.225f;
+//        for(int i = 0; i < 10; i++)
+        for(int i = 0; i < 9; i++)
         {
             GameObject bar = Instantiate(prefabBar, playArea);
-            float offsetX = 0.15f;
-            bar.transform.position = new Vector3(startX + offsetX * i, 0f, 0f);
+            float offsetX = 0.05f;
+            bar.transform.localPosition = new Vector3(startX + offsetX * i, 0.15f, 0f);
+            bar.transform.localRotation = Quaternion.identity;
+//            bar.transform.position = new Vector3(startX + offsetX * i, 0.15f, 0f);
         }
+
         //bar.transform.location = n;
     }
 
