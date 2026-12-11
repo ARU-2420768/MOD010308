@@ -16,6 +16,8 @@ public class TapToChangeColour : MonoBehaviour
 
     public void LoopThroughColours()
     {
+        if (GameManager.Instance != null && GameManager.Instance.PuzzleSolved)
+            return;
         puzzleCube.Data.state = (CubeState)(((int)puzzleCube.Data.state + 1) % 5);
 
         puzzleCube.ShowColour();

@@ -44,7 +44,6 @@ public class ARRaycastTouchManager : MonoBehaviour
         if (pressedThisFrame)
         {
             bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            Debug.Log($"[Tap] pos={pointerPos}, overUI={overUI}, patternShift={IsPatternShiftActive()}");
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return;
 
@@ -160,11 +159,6 @@ public class ARRaycastTouchManager : MonoBehaviour
             pressedThisFrame = Pointer.current.press.wasPressedThisFrame;
             isHeld = Pointer.current.press.isPressed;
             releasedThisFrame = Pointer.current.press.wasReleasedThisFrame;
-
-            if (pressedThisFrame || releasedThisFrame)
-            {
-                Debug.Log($"[Pointer] device={Pointer.current.displayName}, pos={position}, pressed={pressedThisFrame}, released={releasedThisFrame}");
-            }
 
             return pressedThisFrame || isHeld || releasedThisFrame;
         }

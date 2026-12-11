@@ -7,6 +7,10 @@ public class PuzzleCube : MonoBehaviour
     private static readonly int PatternTexId = Shader.PropertyToID("_PatternTex");
     private static readonly int PatternTintId = Shader.PropertyToID("_PatternTint");
     private static readonly int HighlightId = Shader.PropertyToID("_Highlight");
+    [SerializeField] private float highlightScaleMultiplier = 1.15f;
+
+    private Vector3 baseScale;
+    private bool hasBaseScale;
 
     public CubeData Data;
     public CubeMaterialData MaterialData { get; private set; }
@@ -20,7 +24,7 @@ public class PuzzleCube : MonoBehaviour
         Color.green,
         Color.blue,
         Color.yellow,
-        new Color(0.12f, 0.12f, 0.12f, 1f)
+        Color.black
     };
     [SerializeField] private Texture2D[] fivePatterns = new Texture2D[5];
     [SerializeField] private Color lightPatternTint = Color.white;
@@ -43,6 +47,12 @@ public class PuzzleCube : MonoBehaviour
 
     private void EnsureComponents()
     {
+
+        if (!hasBaseScale)
+        {
+            baseScale = transform.localScale;
+            hasBaseScale = true;
+        }
         if (cubeRenderer == null)
             cubeRenderer = GetComponent<Renderer>();
 
@@ -62,6 +72,7 @@ public class PuzzleCube : MonoBehaviour
     public void Highlight()
     {
         isHighlighted = true;
+        Debug.Log($"[PuzzleCube:{CubeIndex}] Highlight() on {gameObject.name}, renderer={(cubeRenderer != null)}, propBlock={(propBlock != null)}");
         ApplyVisualBlock();
         PlaySound();
     }
@@ -99,24 +110,22 @@ public class PuzzleCube : MonoBehaviour
     {
         int stateCount = System.Enum.GetValues(typeof(CubeState)).Length;
         Data.state = (CubeState)(((int)Data.state + 1) % stateCount);
+        Debug.Log($"[PuzzleCube:{CubeIndex}] Cycled to {Data.state}");
         hasCustomStyle = false;
         ShowColour();
     }
 
     public void ShowColour()
     {
-        Debug.Log($"Updating visual to {Data.state}");
         EnsureComponents();
 
-        if (!hasCustomStyle)
+        int pattern = MaterialData != null ? MaterialData.style.patternIndex : 0;
+        MaterialData = new CubeMaterialData
         {
-            int idx = StateToIndex(Data.state);
-            MaterialData = new CubeMaterialData
-            {
-                state = Data.state,
-                style = new CubeStyleData(idx, MaterialData != null ? MaterialData.style.patternIndex : 0)
-            };
-        }
+            state = Data.state,
+            style = new CubeStyleData(StateToIndex(Data.state), pattern)
+        };
+        hasCustomStyle = true;
 
         ApplyVisualBlock();
     }
@@ -140,6 +149,12 @@ public class PuzzleCube : MonoBehaviour
         Color tint = luminance < 0.35f ? lightPatternTint : darkPatternTint;
         propBlock.SetColor(PatternTintId, tint);
         propBlock.SetFloat(HighlightId, isHighlighted ? highlightBoostAmount : 0f);
+
+        transform.localScale = isHighlighted
+            ? baseScale * highlightScaleMultiplier
+            : baseScale;
+
+        propBlock.SetFloat(HighlightId, 0f);
 
         cubeRenderer.SetPropertyBlock(propBlock);
     }

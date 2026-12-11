@@ -17,6 +17,7 @@ public class GameManager : MonoBehaviour
     [SerializeField] private AnchoredCubeSwapper cubeSwapper;
     [SerializeField] private GameObject prefabBar;
     [SerializeField] private Transform playArea;
+    [SerializeField] private TextMeshProUGUI canvasStatusText;
 
     [SerializeField] private TextMeshPro GameType_Player1;
     [SerializeField] private TextMeshPro GameType_Player2;
@@ -53,6 +54,7 @@ public class GameManager : MonoBehaviour
 
         puzzleDefinition = puzzleDefinitions[currentPuzzleIndex];
         ConfigurePuzzleType();
+        UpdateCanvasDisplay();
         SetUpBars();
     }
 
@@ -93,6 +95,7 @@ public class GameManager : MonoBehaviour
     {
         puzzleDefinition = newPuzzle;
         ConfigurePuzzleType();
+        UpdateCanvasDisplay();
     }
 
     private void ClearBoards()
@@ -127,12 +130,14 @@ public class GameManager : MonoBehaviour
         {
             Debug.Log("All puzzles completed!");
             currentPuzzleIndex = 0;
+            UpdateCanvasDisplay();
             return;
         }
         ChangePuzzleDefinition(puzzleDefinitions[currentPuzzleIndex]);
         if (playerManager != null)
             playerManager.RefreshUI();
         Debug.Log($"Loaded puzzle: {puzzleDefinition.gameName}");
+
     }
 
     public async void StartGame()
@@ -146,7 +151,6 @@ public class GameManager : MonoBehaviour
             CurrentPhase = GamePhase.PatternMatching;
 
             BoardDefinition targetBoard = CreateBoardFromTargetPattern(puzzleDefinition);
-
             if (cubeSwapper != null)
             {
                 await cubeSwapper.SetupBoard(player1Table, puzzleDefinition, targetBoard);
@@ -162,12 +166,22 @@ public class GameManager : MonoBehaviour
 
         BoardDefinition solutionBoard = GenerateSolutionBoard();
 
-        CreatePlayerBoard(player1Table, solutionBoard, player1Cubes);
-        CreatePlayerBoard(player2Table, solutionBoard, player2Cubes);
+        int[] cellPatterns = new int[solutionBoard.cells.Length];
+        for (int i = 0; i < cellPatterns.Length; i++)
+        {
+            cellPatterns[i] = Random.Range(0, 5);
+        }
+
+        CreatePlayerBoard(player1Table, solutionBoard, player1Cubes, cellPatterns);
+        CreatePlayerBoard(player2Table, solutionBoard, player2Cubes, cellPatterns);
+
+        //CreatePlayerBoard(player1Table, solutionBoard, player1Cubes);
+        //CreatePlayerBoard(player2Table, solutionBoard, player2Cubes);
 
         if (puzzleDefinition.puzzleType == PuzzleType.Simon)
         {
             CurrentPhase = GamePhase.Simon;
+            Debug.Log($"[GameManager] Starting Simon. simonManager={(simonManager != null ? simonManager.name : "NULL")}, p1Count={player1Cubes.Count}, p2Count={player2Cubes.Count}, p1Active={playerManager.IsPlayer1Active()}");
             simonManager.StartSimon();
             return;
         }
@@ -175,6 +189,17 @@ public class GameManager : MonoBehaviour
         CurrentPhase = GamePhase.PatternMatching;
         SetupPuzzle();
         SwitchPlayer();
+    }
+
+    private void UpdateCanvasDisplay()
+    {
+        if (canvasStatusText == null || puzzleDefinitions == null || puzzleDefinitions.Length == 0)
+            return;
+
+        int currentGameNumber = Mathf.Clamp(currentPuzzleIndex + 1, 1, puzzleDefinitions.Length);
+        string objective = CurrentPuzzleName.ToDisplayString();
+
+        canvasStatusText.text = $"Objectives {currentGameNumber} / {puzzleDefinitions.Length}\nCurrent Objective: {objective}";
     }
 
 
@@ -266,10 +291,15 @@ public class GameManager : MonoBehaviour
 
     private void SetBoardVisible(List<PuzzleCube> cubes, bool visible)
     {
+        Debug.Log($"[GameManager] SetBoardVisible count={cubes.Count}, visible={visible}");
         foreach (PuzzleCube cube in cubes)
         {
             if (cube != null)
-                cube.GetComponent<Renderer>().enabled = visible;
+            {
+                Renderer r = cube.GetComponent<Renderer>();
+                if (r != null)
+                    r.enabled = visible;
+            }
         }
     }
 
@@ -329,8 +359,8 @@ public class GameManager : MonoBehaviour
 
     public bool CheckWin()
     {
-        bool solved;
 
+        bool solved;
         if (puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
         {
             solved = puzzleDefinition.targetPattern != null && puzzleDefinition.targetPattern.Length > 0
@@ -348,10 +378,13 @@ public class GameManager : MonoBehaviour
             };
         }
 
+Debug.Log($"[CheckWin] puzzle={puzzleDefinition.gameName}, winCondition={puzzleDefinition.winCondition}, p1Count={player1Cubes.Count}, p2Count={player2Cubes.Count}, solved={solved}, puzzleSolved={puzzleSolved}");
+
         if (solved)
         {
             Debug.Log("Puzzle solved!");
             puzzleSolved = true;
+            TimerManager.Instance?.AddTime(45f);
             playerManager.PuzzleSolved();
 #if UNITY_IOS || UNITY_ANDROID
             Handheld.Vibrate();
@@ -362,13 +395,17 @@ public class GameManager : MonoBehaviour
         return solved;
     }
 
-    private bool CheckBoardsIdentical()
+private bool CheckBoardsIdentical()
     {
         if (player1Cubes.Count != player2Cubes.Count)
+        {
+            Debug.Log($"[CheckBoardsIdentical] Count mismatch: p1={player1Cubes.Count}, p2={player2Cubes.Count}");
             return false;
+        }
 
         for (int i = 0; i < player1Cubes.Count; i++)
         {
+            Debug.Log($"[CheckBoardsIdentical] [{i}] p1={player1Cubes[i].Data.state} vs p2={player2Cubes[i].Data.state}");
             if (player1Cubes[i].Data.state != player2Cubes[i].Data.state)
                 return false;
         }
@@ -424,9 +461,10 @@ public class GameManager : MonoBehaviour
     }
 
     private void CreatePlayerBoard(
-        Transform parent,
-        BoardDefinition board,
-        List<PuzzleCube> cubeList)
+            Transform parent,
+            BoardDefinition board,
+            List<PuzzleCube> cubeList,
+            int[] cellPatterns = null)
     {
         const float spacingx = 0.2f;
         const float spacingz = 0.3f;
@@ -465,14 +503,39 @@ public class GameManager : MonoBehaviour
                 return;
             }
 
+            CubeState state = board.cells[i].startingState;
+            
             puzzleCube.Initialise(
                 new CubeData
                 {
                     active = true,
-                    state = board.cells[i].startingState
+                    state = state
                 });
             puzzleCube.CubeIndex = i;
 
+            int patternIndex = (cellPatterns != null && i < cellPatterns.Length)
+                ? cellPatterns[i]
+                : Random.Range(0, 5);
+
+            puzzleCube.ApplyMaterialData(new CubeMaterialData
+                {
+                    state = state,
+                    style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, patternIndex)
+                });
+/*
+            puzzleCube.ApplyMaterialData(new CubeMaterialData
+            {
+                state = state,
+                style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, patternIndex)
+            });
+*/
+/*
+            puzzleCube.ApplyMaterialData(new CubeMaterialData
+                        {
+                            state = state,
+                            style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, 0)
+                        });
+*/
             cubeList.Add(puzzleCube);
         }
     }

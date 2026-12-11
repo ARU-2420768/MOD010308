@@ -62,7 +62,6 @@ public class WallManager : MonoBehaviour
             largeGapWall.SetActive(true);
         }
 
-        Debug.Log($"Wall Health: {wallHealth}");
     }
 
     private void DestroyWall()

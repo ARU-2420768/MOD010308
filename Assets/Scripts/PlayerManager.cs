@@ -252,6 +252,5 @@ public class PlayerManager : MonoBehaviour
             _ => "Activate"
         };
 
-        Debug.Log($"[PlayerManager] Set {targetLabel.name} ({player}, {phase}) -> '{targetLabel.text}'");
     }
 }

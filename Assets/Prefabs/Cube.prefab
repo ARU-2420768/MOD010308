@@ -12,11 +12,10 @@ GameObject:
   - component: {fileID: 3473313795688886596}
   - component: {fileID: 2044864007996847799}
   - component: {fileID: 522351437122693039}
+  - component: {fileID: -6760320574694813995}
   - component: {fileID: 5467654102409118250}
   - component: {fileID: -8084681872877553292}
-  - component: {fileID: -6760320574694813995}
   - component: {fileID: 123378040433170840}
-  - component: {fileID: -7251966844390670875}
   m_Layer: 0
   m_Name: Cube
   m_TagString: ColourCube
@@ -117,50 +116,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1, y: 1, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!114 &5467654102409118250
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2380854674220970558}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ebbb1b6d16071364aa956510ede09ead, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TapToChangeColour
---- !u!114 &-8084681872877553292
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2380854674220970558}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a67091b9dcb690841b1213182af9d1fa, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PuzzleCube
-  Data:
-    active: 0
-    state: 0
-  CubeIndex: 0
-  fiveColours:
-  - {r: 1, g: 0, b: 0, a: 1}
-  - {r: 0, g: 1, b: 0, a: 1}
-  - {r: 0, g: 0, b: 1, a: 1}
-  - {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  - {r: 0.12, g: 0.12, b: 0.12, a: 1}
-  fivePatterns:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  lightPatternTint: {r: 1, g: 1, b: 1, a: 1}
-  darkPatternTint: {r: 0.12, g: 0.12, b: 0.12, a: 1}
-  highlightBoostAmount: 0.3
-  beepClip: {fileID: 8300000, guid: e2b6fa9c6981eec48975702526074d74, type: 3}
 --- !u!82 &-6760320574694813995
 AudioSource:
   m_ObjectHideFlags: 0
@@ -258,7 +213,7 @@ AudioSource:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
---- !u!114 &123378040433170840
+--- !u!114 &5467654102409118250
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -267,25 +222,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 2380854674220970558}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2cc217fe731fe4e4aabf933e0bd6c4d9, type: 3}
+  m_Script: {fileID: 11500000, guid: ebbb1b6d16071364aa956510ede09ead, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CubeStyleApplier
-  targetRenderer: {fileID: 0}
-  colours:
-  - {r: 1, g: 0, b: 0, a: 1}
-  - {r: 0, g: 0, b: 1, a: 1}
-  - {r: 0, g: 1, b: 0, a: 1}
-  - {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  - {r: 0, g: 0, b: 0, a: 1}
-  patterns:
-  - {fileID: 2800000, guid: 67d95585650fba247b099139d9f49604, type: 3}
-  - {fileID: 2800000, guid: d24f64323a7ceb54abfe90f95f8c5240, type: 3}
-  - {fileID: 2800000, guid: 811fe8512b29e1f4e8b497af761e36da, type: 3}
-  - {fileID: 2800000, guid: 449c4956fa0ac4e4286b74228c7475dd, type: 3}
-  - {fileID: 2800000, guid: 91eadae95d6a6d34b9f1a44c699c2bb3, type: 3}
-  lightPatternColour: {r: 1, g: 1, b: 1, a: 1}
-  darkPatternColour: {r: 0.1, g: 0.1, b: 0.1, a: 1}
---- !u!114 &-7251966844390670875
+  m_EditorClassIdentifier: Assembly-CSharp::TapToChangeColour
+--- !u!114 &-8084681872877553292
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -316,4 +256,31 @@ MonoBehaviour:
   lightPatternTint: {r: 1, g: 1, b: 1, a: 1}
   darkPatternTint: {r: 0.12, g: 0.12, b: 0.12, a: 1}
   highlightBoostAmount: 0.3
-  beepClip: {fileID: 0}
+  beepClip: {fileID: 8300000, guid: e2b6fa9c6981eec48975702526074d74, type: 3}
+--- !u!114 &123378040433170840
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2380854674220970558}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2cc217fe731fe4e4aabf933e0bd6c4d9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CubeStyleApplier
+  targetRenderer: {fileID: 0}
+  colours:
+  - {r: 1, g: 0, b: 0, a: 1}
+  - {r: 0, g: 0, b: 1, a: 1}
+  - {r: 0, g: 1, b: 0, a: 1}
+  - {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  - {r: 0, g: 0, b: 0, a: 1}
+  patterns:
+  - {fileID: 2800000, guid: 67d95585650fba247b099139d9f49604, type: 3}
+  - {fileID: 2800000, guid: d24f64323a7ceb54abfe90f95f8c5240, type: 3}
+  - {fileID: 2800000, guid: 811fe8512b29e1f4e8b497af761e36da, type: 3}
+  - {fileID: 2800000, guid: 449c4956fa0ac4e4286b74228c7475dd, type: 3}
+  - {fileID: 2800000, guid: 91eadae95d6a6d34b9f1a44c699c2bb3, type: 3}
+  lightPatternColour: {r: 1, g: 1, b: 1, a: 1}
+  darkPatternColour: {r: 0.1, g: 0.1, b: 0.1, a: 1}

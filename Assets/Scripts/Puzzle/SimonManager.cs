@@ -20,6 +20,12 @@ public class SimonManager : MonoBehaviour
 
     private void Awake()
     {
+        if (simonManager != null && simonManager != this)
+        {
+            Debug.LogWarning($"[SimonManager] Duplicate SimonManager on {gameObject.name}; destroying extra instance.");
+            Destroy(gameObject);
+            return;
+        }
         simonManager = this;
     }
 
@@ -29,14 +35,25 @@ public class SimonManager : MonoBehaviour
 
         for (int i = 0; i < length; i++)
         {
+            Debug.LogWarning("[SimonManager] Cannot generate sequence: cubes list is null or empty.");
             sequence.Add(Random.Range(0, cubes.Count));
         }
+        Debug.Log($"[SimonManager] Generated sequence (length={length}): [{string.Join(",", sequence)}]");
     }
 
     public void StartSimon()
     {
+        Debug.Log($"[SimonManager:{GetInstanceID()}] StartSimon: cubes={(cubes != null ? cubes.Count : -1)}");
+        if (GameManager.Instance == null || GameManager.Instance._puzzleDefinition == null)
+        {
+            Debug.LogError("[SimonManager] GameManager or _puzzleDefinition is null.");
+            return;
+        }
+
         cubes = GameManager.Instance.GetCurrentBoard();
-        Debug.Log($"Simon cubes: {cubes.Count}");
+        Debug.Log($"[SimonManager] StartSimon: cubes={(cubes != null ? cubes.Count : -1)}, seqLen={GameManager.Instance._puzzleDefinition.simonSequenceLength}, flash={GameManager.Instance._puzzleDefinition.simonFlashDuration}, pause={GameManager.Instance._puzzleDefinition.simonPauseDuration}");
+
+
         foreach (var cube in cubes)
         {
             Debug.Log(
@@ -80,6 +97,13 @@ public class SimonManager : MonoBehaviour
     {
         currentState = SimonState.Showing;
 
+if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
+        {
+            Debug.LogWarning("[SimonManager] ShowSequence aborted: empty cubes or sequence.");
+            currentState = SimonState.WaitingForInput;
+            yield break;
+        }
+
         float flashDuration =
             GameManager.Instance
                 ._puzzleDefinition
@@ -92,6 +116,7 @@ public class SimonManager : MonoBehaviour
 
         foreach (var index in sequence)
         {
+            
             cubes[index].Highlight();
 
             yield return new WaitForSeconds(

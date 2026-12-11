@@ -7,7 +7,7 @@ public class TimerManager : MonoBehaviour
 
     public static TimerManager Instance {get; private set;}
 
-    private float remainingTime = 900f;
+    private float remainingTime = 60f;
 
     public float RemainingTime => remainingTime;
 
@@ -48,13 +48,30 @@ public class TimerManager : MonoBehaviour
         int seconds =
             Mathf.FloorToInt(remainingTime % 60);
 
+        timerText.color = remainingTime < 30f ? Color.red : Color.white;
+
         timerText.text =
             $"GRID RESET IN:\n{minutes:00}:{seconds:00}";
+    }
+
+    public void UpdateObjectives()
+    {
+        
     }
 
     public void AddPenalty(float seconds)
     {
         remainingTime -= seconds;
+    }
+
+    public void AddTime(float seconds)
+    {
+        remainingTime += seconds;
+        if (remainingTime > 0f)
+        {
+            timerRunning = true;
+        }
+        UpdateDisplay();
     }
 
     private void GameOver()
