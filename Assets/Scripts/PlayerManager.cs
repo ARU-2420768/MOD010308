@@ -28,6 +28,7 @@ public class PlayerManager : MonoBehaviour
     public PlayerPhase Player1Phase { get; private set; }
     public PlayerPhase Player2Phase { get; private set; }
 
+    private bool clearInstructionsOnSolve;
     private bool player1Active;
     public bool Player2Active => !player1Active;
     public Player ActivePlayer => player1Active ? Player.Player1 : Player.Player2;
@@ -106,6 +107,7 @@ public class PlayerManager : MonoBehaviour
 
     public void StartRoundForActivePlayer()
     {
+        clearInstructionsOnSolve = false;
         Player1IsMemorising = player1Active;
         PlayerHasMemorisedBoard = false;
         GameInProgress = true;
@@ -145,6 +147,7 @@ public class PlayerManager : MonoBehaviour
     public void PuzzleSolved()
     {
         GameInProgress = false;
+        clearInstructionsOnSolve = true;
         Player1Phase = player1Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
         Player2Phase = Player2Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
         RefreshUI();
@@ -187,9 +190,21 @@ public class PlayerManager : MonoBehaviour
         if (screenInstructions == null || gameManager == null || gameManager._puzzleDefinition == null)
             return;
 
-        screenInstructions.text = player1Active
+        if (clearInstructionsOnSolve)
+        {
+            screenInstructions.text = string.Empty;
+            return;
+        }
+
+        screenInstructions.text = !player1Active
             ? gameManager._puzzleDefinition.instructionsPlayer1
             : gameManager._puzzleDefinition.instructionsPlayer2;
+
+string chosen = !player1Active
+            ? gameManager._puzzleDefinition.instructionsPlayer1
+            : gameManager._puzzleDefinition.instructionsPlayer2;
+
+        Debug.Log($"[PlayerManager] UpdateInstructions: player1Active={player1Active}, puzzle={gameManager._puzzleDefinition.name}, text=\"{chosen}\"");
     }
 
     private void UpdateMemorisedPrompts()

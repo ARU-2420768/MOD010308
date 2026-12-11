@@ -7,7 +7,7 @@ public class TimerManager : MonoBehaviour
 
     public static TimerManager Instance {get; private set;}
 
-    private float remainingTime = 60f;
+    private float remainingTime = 600f;
 
     public float RemainingTime => remainingTime;
 

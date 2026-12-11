@@ -256,7 +256,11 @@ public class ARRaycastTouchManager : MonoBehaviour
         {
             PuzzleCube puzzleCube = hitCollider.GetComponentInParent<PuzzleCube>();
             if (SimonManager.Instance != null && puzzleCube != null)
-                SimonManager.Instance.CheckInput(puzzleCube.CubeIndex);
+            {
+                bool completed = SimonManager.Instance.CheckInput(puzzleCube.CubeIndex);
+                if (completed && GameManager.Instance != null)
+                    GameManager.Instance.CheckWin();
+            }
             return;
         }
 

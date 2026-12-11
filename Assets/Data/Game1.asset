@@ -16,10 +16,10 @@ MonoBehaviour:
   unlockObjective: 
   unlockStageNumber: 1
   gameLevel: 0
-  instructionsPlayer1: Memorise the colour pattern.  Remember the colour and position
-    of every cube.  Press End Turn when you are ready.
-  instructionsPlayer2: Recreate the original colour pattern.  Change the cube colours
-    until the board matches Player 1's board.
+  instructionsPlayer1: Memorise the colour pattern.\nPass device, guide other player.\nPress
+    End Turn when ready.
+  instructionsPlayer2: Listen to other player's description.\nChange colours to match
+    board.\nRecreate the colour pattern described.
   puzzleType: 0
   puzzleName: 0
   columns: 1

@@ -71,8 +71,7 @@ public class GameManager : MonoBehaviour
     private void SetUpBars()
     {
         float startX = -0.225f;
-//        for(int i = 0; i < 10; i++)
-        for(int i = 0; i < 9; i++)
+        for(int i = 0; i < 10; i++)
         {
             GameObject bar = Instantiate(prefabBar, playArea);
             float offsetX = 0.05f;
@@ -137,7 +136,7 @@ public class GameManager : MonoBehaviour
         if (playerManager != null)
             playerManager.RefreshUI();
         Debug.Log($"Loaded puzzle: {puzzleDefinition.gameName}");
-
+        Debug.Log($"[SimonCheck] Loaded puzzle index={currentPuzzleIndex}, name={puzzleDefinition.gameName}, type={puzzleDefinition.puzzleType}");
     }
 
     public async void StartGame()
@@ -181,8 +180,7 @@ public class GameManager : MonoBehaviour
         if (puzzleDefinition.puzzleType == PuzzleType.Simon)
         {
             CurrentPhase = GamePhase.Simon;
-            Debug.Log($"[GameManager] Starting Simon. simonManager={(simonManager != null ? simonManager.name : "NULL")}, p1Count={player1Cubes.Count}, p2Count={player2Cubes.Count}, p1Active={playerManager.IsPlayer1Active()}");
-            simonManager.StartSimon();
+            Debug.Log($"[SimonCheck] Starting Simon #{currentPuzzleIndex + 1} ('{puzzleDefinition.gameName}'), seqLen={puzzleDefinition.simonSequenceLength}, cubes={playerManager.IsPlayer1Active()} ? {player1Cubes.Count} : {player2Cubes.Count}");            simonManager.StartSimon();
             return;
         }
 
@@ -359,6 +357,8 @@ public class GameManager : MonoBehaviour
 
     public bool CheckWin()
     {
+        if (puzzleDefinition == null)
+            return false;
 
         bool solved;
         if (puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
@@ -366,6 +366,10 @@ public class GameManager : MonoBehaviour
             solved = puzzleDefinition.targetPattern != null && puzzleDefinition.targetPattern.Length > 0
                 ? cubeSwapper.MatchesPattern(puzzleDefinition.targetPattern)
                 : false;
+        }
+        else if (puzzleDefinition.puzzleType == PuzzleType.Simon)
+        {
+            solved = simonManager != null && simonManager.IsSequenceCompleted;
         }
         else
         {
@@ -378,14 +382,15 @@ public class GameManager : MonoBehaviour
             };
         }
 
-Debug.Log($"[CheckWin] puzzle={puzzleDefinition.gameName}, winCondition={puzzleDefinition.winCondition}, p1Count={player1Cubes.Count}, p2Count={player2Cubes.Count}, solved={solved}, puzzleSolved={puzzleSolved}");
+        Debug.Log($"[CheckWin] puzzle={puzzleDefinition.gameName}, type={puzzleDefinition.puzzleType}, winCondition={puzzleDefinition.winCondition}, p1Count={player1Cubes.Count}, p2Count={player2Cubes.Count}, solved={solved}, puzzleSolved={puzzleSolved}");
 
         if (solved)
         {
             Debug.Log("Puzzle solved!");
             puzzleSolved = true;
+
             TimerManager.Instance?.AddTime(45f);
-            playerManager.PuzzleSolved();
+            playerManager?.PuzzleSolved();
 #if UNITY_IOS || UNITY_ANDROID
             Handheld.Vibrate();
 #endif

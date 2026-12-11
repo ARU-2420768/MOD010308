@@ -16,14 +16,13 @@ MonoBehaviour:
   unlockObjective: 
   unlockStageNumber: 1
   gameLevel: 0
-  instructionsPlayer1: Memorise the colour pattern.  Remember the colour and position
+  instructionsPlayer1: Watch the highlighted pattern. Remember the position and order
     of every cube.  Press End Turn when you are ready.
-  instructionsPlayer2: Recreate the original colour pattern.  Change the cube colours
-    until the board matches Player 1's board.
+  instructionsPlayer2: Click the cubes in the correct order
   puzzleType: 3
   puzzleName: 1
   columns: 3
-  rows: 3
+  rows: 1
   scrambleMoves: 10
   winCondition: 0
   wallDamage: 5
@@ -33,7 +32,7 @@ MonoBehaviour:
   timerReductionPerRound: 0.5
   minimumTimer: 2
   simonFlashDuration: 0.75
-  simonPauseDuration: 0.5
+  simonPauseDuration: 1
   randomiseSequence: 1
   useAnchoredSlots: 1
   swapScrambleMoves: 3

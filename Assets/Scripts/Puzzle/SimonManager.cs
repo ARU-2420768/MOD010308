@@ -9,7 +9,7 @@ public class SimonManager : MonoBehaviour
 
     private static SimonManager simonManager;
     public static SimonManager Instance => simonManager;
-
+    public bool IsSequenceCompleted { get; private set; }
 
     private List<int> sequence = new();
     private SimonState currentState;
@@ -33,12 +33,17 @@ public class SimonManager : MonoBehaviour
     {
         sequence.Clear();
 
+        if (cubes == null || cubes.Count == 0)
+        {
+            Debug.LogWarning("[SimonCheck] Cannot generate sequence: cubes list is null or empty.");
+            return;
+        }
+
         for (int i = 0; i < length; i++)
         {
-            Debug.LogWarning("[SimonManager] Cannot generate sequence: cubes list is null or empty.");
             sequence.Add(Random.Range(0, cubes.Count));
         }
-        Debug.Log($"[SimonManager] Generated sequence (length={length}): [{string.Join(",", sequence)}]");
+       Debug.Log($"[SimonCheck] Sequence generated (length={sequence.Count}): [{string.Join(",", sequence)}]");
     }
 
     public void StartSimon()
@@ -60,7 +65,9 @@ public class SimonManager : MonoBehaviour
                 cube.Data.state
             );
         }
+        IsSequenceCompleted = false;
         GenerateSequence(GameManager.Instance._puzzleDefinition.simonSequenceLength);
+        Debug.Log($"[SimonCheck] StartSimon OK: puzzle='{GameManager.Instance._puzzleDefinition.gameName}', cubeCount={cubes.Count}, state={currentState}");
         StartCoroutine(ShowSequence());
         Debug.Log(string.Join(",", sequence));
     }
@@ -70,13 +77,15 @@ public class SimonManager : MonoBehaviour
 
         if (currentState != SimonState.WaitingForInput)
         {
+            Debug.LogWarning($"[SimonCheck] Input ignored: pressed={cubeIndex}, state={currentState}");
             return false;
         }
 
         if (cubeIndex != sequence[playerIndex])
         {
-            Debug.Log($"Expected {sequence[playerIndex]}");
-            Debug.Log($"Pressed {cubeIndex}");
+            Debug.LogWarning($"[SimonCheck] Wrong input at step {playerIndex}: expected={sequence[playerIndex]}, pressed={cubeIndex}");
+            IsSequenceCompleted = false;
+            playerIndex = 0;
             return false;
         }
 
@@ -84,8 +93,8 @@ public class SimonManager : MonoBehaviour
 
         if (playerIndex >= sequence.Count)
         {
-            Debug.Log("Success");
-            playerIndex = 0;
+            Debug.Log($"[SimonCheck] Simon sequence completed for puzzle='{GameManager.Instance._puzzleDefinition.gameName}'");
+            IsSequenceCompleted = true;            playerIndex = 0;
             wallManager.DamageWall(GameManager.Instance._puzzleDefinition.wallDamage);
             return true;
         }
@@ -97,7 +106,7 @@ public class SimonManager : MonoBehaviour
     {
         currentState = SimonState.Showing;
 
-if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
+    if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
         {
             Debug.LogWarning("[SimonManager] ShowSequence aborted: empty cubes or sequence.");
             currentState = SimonState.WaitingForInput;
@@ -133,6 +142,7 @@ if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
         playerIndex = 0;
 
         currentState = SimonState.WaitingForInput;
+        Debug.Log($"[SimonCheck] Playback finished; waiting for {sequence.Count} inputs.");
     }
 
 }
