@@ -21,6 +21,13 @@ Artificial Intelligence (AI) tools were used as a development and study aid duri
 
 ## 2. Where and How AI Was Used
 
+Visual / UI Assets
+
+- **AI-Generated Directional Arrow (Assets\Sprites\AI_Arrow):** An AI image-generation tool was used to generate the 2D directional arrow graphic used as a UI sprite for the off-screen target indicator (OffscreenTargetArrow).
+
+- **Human Oversight:** Imported into Unity, configured as a Sprite (2D and UI) asset, assigned to the Canvas HUD Image, and calibrated in-scene (angleOffset, screen-edge padding, and target tracking toward Wall).
+
+
 ### Code Support & Refactoring
 - **Purpose:** Assisting with Unity C# scripting, gameplay state handling, spatial/interaction helpers, and code organisation across `Assets\Scripts` (such as `GameManager.cs`, `PlayerManager.cs`, `AnchoredCubeSwapper.cs`, `ARRaycastTouchManager.cs`, `TapToPlace.cs`, `PuzzleCube.cs`, and supporting enums/feedback classes).
 - **Human Oversight:** All scripts were integrated into the Unity project, inspected, tuned with project-specific parameters, and tested in the editor/on target hardware.
