@@ -27,6 +27,7 @@ public class PlayerManager : MonoBehaviour
 
     public PlayerPhase Player1Phase { get; private set; }
     public PlayerPhase Player2Phase { get; private set; }
+    private bool hasRepeatedSignalPattern;
 
     private bool clearInstructionsOnSolve;
     private bool player1Active;
@@ -89,6 +90,20 @@ public class PlayerManager : MonoBehaviour
                 break;
 
             case PlayerPhase.Memorising:
+                bool isSignalRelay = gameManager != null &&
+                                     gameManager._puzzleDefinition != null &&
+                                     gameManager._puzzleDefinition.puzzleType == PuzzleType.Simon;
+
+                if (isSignalRelay && !hasRepeatedSignalPattern)
+                {
+                    hasRepeatedSignalPattern = true;
+                    if (SimonManager.Instance != null)
+                        SimonManager.Instance.RepeatSequence();
+                    RefreshUI();
+                    break;
+                }
+
+                hasRepeatedSignalPattern = false;
                 ConfirmBoardMemorised();
                 SetPlayerPhase(owner, PlayerPhase.Choosing);
                 RefreshUI();
@@ -107,6 +122,7 @@ public class PlayerManager : MonoBehaviour
 
     public void StartRoundForActivePlayer()
     {
+        hasRepeatedSignalPattern = false;
         clearInstructionsOnSolve = false;
         Player1IsMemorising = player1Active;
         PlayerHasMemorisedBoard = false;
@@ -146,6 +162,7 @@ public class PlayerManager : MonoBehaviour
 
     public void PuzzleSolved()
     {
+        hasRepeatedSignalPattern = false;
         GameInProgress = false;
         clearInstructionsOnSolve = true;
         Player1Phase = player1Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
@@ -200,11 +217,6 @@ public class PlayerManager : MonoBehaviour
             ? gameManager._puzzleDefinition.instructionsPlayer1
             : gameManager._puzzleDefinition.instructionsPlayer2;
 
-string chosen = !player1Active
-            ? gameManager._puzzleDefinition.instructionsPlayer1
-            : gameManager._puzzleDefinition.instructionsPlayer2;
-
-        Debug.Log($"[PlayerManager] UpdateInstructions: player1Active={player1Active}, puzzle={gameManager._puzzleDefinition.name}, text=\"{chosen}\"");
     }
 
     private void UpdateMemorisedPrompts()
@@ -244,7 +256,6 @@ string chosen = !player1Active
             string buttonPath = button != null ? button.gameObject.name : "NULL";
             int childCount = button != null ? button.transform.childCount : 0;
             string firstChildName = (button != null && childCount > 0) ? button.transform.GetChild(0).name : "none";
-            Debug.LogWarning($"[PlayerManager] No TMP_Text found under button='{buttonPath}', children={childCount}, firstChild='{firstChildName}'");
             return;
         }
 
@@ -262,7 +273,7 @@ string chosen = !player1Active
         {
             PlayerPhase.StartGame => puzzle.StartString(),
             PlayerPhase.Memorising => puzzle.StartConfirm(),
-            PlayerPhase.Choosing => "End Selection",
+            PlayerPhase.Choosing => puzzle.EndOfMemorising(),
             PlayerPhase.EndTurn => puzzle.StartPassTurn(),
             _ => "Activate"
         };

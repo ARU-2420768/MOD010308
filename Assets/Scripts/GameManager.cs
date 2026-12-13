@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
-
+using System.Collections;
 
 public class GameManager : MonoBehaviour
 {
@@ -32,7 +32,7 @@ public class GameManager : MonoBehaviour
     private readonly List<PuzzleCube> player1Cubes = new();
     private readonly List<PuzzleCube> player2Cubes = new();
     private IPuzzleFeedback feedbackSystem;
-
+    private Coroutine winSequenceCoroutine;
     private bool puzzleSolved = false;
     public bool PuzzleSolved => puzzleSolved;
 
@@ -71,16 +71,13 @@ public class GameManager : MonoBehaviour
     private void SetUpBars()
     {
         float startX = -0.225f;
-        for(int i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             GameObject bar = Instantiate(prefabBar, playArea);
             float offsetX = 0.05f;
             bar.transform.localPosition = new Vector3(startX + offsetX * i, 0.15f, 0f);
             bar.transform.localRotation = Quaternion.identity;
-//            bar.transform.position = new Vector3(startX + offsetX * i, 0.15f, 0f);
         }
-
-        //bar.transform.location = n;
     }
 
     public List<PuzzleCube> GetCurrentBoard()
@@ -132,31 +129,38 @@ public class GameManager : MonoBehaviour
             UpdateCanvasDisplay();
             return;
         }
+
         ChangePuzzleDefinition(puzzleDefinitions[currentPuzzleIndex]);
         if (playerManager != null)
             playerManager.RefreshUI();
-        Debug.Log($"Loaded puzzle: {puzzleDefinition.gameName}");
-        Debug.Log($"[SimonCheck] Loaded puzzle index={currentPuzzleIndex}, name={puzzleDefinition.gameName}, type={puzzleDefinition.puzzleType}");
     }
 
     public async void StartGame()
     {
+        if (puzzleDefinition == null)
+            return;
+
         puzzleSolved = false;
         ClearBoards();
 
-        if (puzzleDefinition.IsSinglePlayerTargetMode())
+        if (puzzleDefinition.puzzleType == PuzzleType.PatternShift)
         {
-            Debug.Log($"[GameManager] Starting PatternShift. cubeSwapper={(cubeSwapper != null ? cubeSwapper.name : "NULL")}, player1Table={(player1Table != null ? player1Table.name : "NULL")}");
+            bool p1Active = playerManager == null || playerManager.IsPlayer1Active();
+            Transform startTable = p1Active
+                ? (player1Table != null ? player1Table : player2Table)
+                : (player2Table != null ? player2Table : player1Table);
+
             CurrentPhase = GamePhase.PatternMatching;
 
             BoardDefinition targetBoard = CreateBoardFromTargetPattern(puzzleDefinition);
-            if (cubeSwapper != null)
+            if (cubeSwapper != null && startTable != null)
             {
-                await cubeSwapper.SetupBoard(player1Table, puzzleDefinition, targetBoard);
+                cubeSwapper.AllowPlayerSwaps = false;
+                await cubeSwapper.SetupBoard(startTable, puzzleDefinition, targetBoard);
                 cubeSwapper.BuildTargetDisplay(
-                    player1Table,
+                    startTable,
                     puzzleDefinition,
-                    new Vector3(0f, 0.25f, -0.45f)
+                    new Vector3(0f, 0.25f, 0.2f)
                 );
             }
 
@@ -174,13 +178,10 @@ public class GameManager : MonoBehaviour
         CreatePlayerBoard(player1Table, solutionBoard, player1Cubes, cellPatterns);
         CreatePlayerBoard(player2Table, solutionBoard, player2Cubes, cellPatterns);
 
-        //CreatePlayerBoard(player1Table, solutionBoard, player1Cubes);
-        //CreatePlayerBoard(player2Table, solutionBoard, player2Cubes);
-
         if (puzzleDefinition.puzzleType == PuzzleType.Simon)
         {
             CurrentPhase = GamePhase.Simon;
-            Debug.Log($"[SimonCheck] Starting Simon #{currentPuzzleIndex + 1} ('{puzzleDefinition.gameName}'), seqLen={puzzleDefinition.simonSequenceLength}, cubes={playerManager.IsPlayer1Active()} ? {player1Cubes.Count} : {player2Cubes.Count}");            simonManager.StartSimon();
+            simonManager.StartSimon();
             return;
         }
 
@@ -199,7 +200,6 @@ public class GameManager : MonoBehaviour
 
         canvasStatusText.text = $"Objectives {currentGameNumber} / {puzzleDefinitions.Length}\nCurrent Objective: {objective}";
     }
-
 
     private BoardDefinition CreateBoardFromTargetPattern(PuzzleDefinition def)
     {
@@ -224,16 +224,20 @@ public class GameManager : MonoBehaviour
             };
         }
 
-        if (!hasValidPattern)
-        {
-            Debug.LogWarning($"PatternShift targetPattern is missing or smaller than {cellCount} cells; falling back to random states.");
-        }
-
         return board;
     }
 
     public void SwitchPlayer()
     {
+        if (puzzleDefinition != null && puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
+        {
+            Transform nextTable = playerManager != null && playerManager.IsPlayer1Active()
+                ? (player1Table != null ? player1Table : player2Table)
+                : (player2Table != null ? player2Table : player1Table);
+            cubeSwapper.StartPassAndPlayHandOff(nextTable, puzzleDefinition);
+            return;
+        }
+
         SetBoardVisible(player1Cubes, playerManager.IsPlayer1Active());
         SetBoardVisible(player2Cubes, !playerManager.IsPlayer1Active());
     }
@@ -289,7 +293,6 @@ public class GameManager : MonoBehaviour
 
     private void SetBoardVisible(List<PuzzleCube> cubes, bool visible)
     {
-        Debug.Log($"[GameManager] SetBoardVisible count={cubes.Count}, visible={visible}");
         foreach (PuzzleCube cube in cubes)
         {
             if (cube != null)
@@ -308,9 +311,7 @@ public class GameManager : MonoBehaviour
 
     private void SetupPuzzle()
     {
-        Debug.Log($"Scrambling board. Player1Active={playerManager.IsPlayer1Active()}");
         List<PuzzleCube> board = GetGuessingPlayerBoard();
-        Debug.Log($"Guessing board has {board.Count} cubes");
         ScrambleBoard(board, 3);
     }
 
@@ -336,8 +337,10 @@ public class GameManager : MonoBehaviour
 
     public bool CanCurrentPlayerChangeColours()
     {
-        bool result = playerManager.IsPlayer1Active() != playerManager.Player1IsMemorising;
-        Debug.Log($"CanChangeColours: Player1Active={playerManager.IsPlayer1Active()}, Memorising={playerManager.Player1IsMemorising}, Result={result}");
+        bool p1Active = playerManager != null && playerManager.IsPlayer1Active();
+        bool p1Mem = playerManager != null && playerManager.Player1IsMemorising;
+        bool result = p1Active != p1Mem;
+
         return result;
     }
 
@@ -363,9 +366,7 @@ public class GameManager : MonoBehaviour
         bool solved;
         if (puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
         {
-            solved = puzzleDefinition.targetPattern != null && puzzleDefinition.targetPattern.Length > 0
-                ? cubeSwapper.MatchesPattern(puzzleDefinition.targetPattern)
-                : false;
+            solved = cubeSwapper.MatchesTargetGrid();
         }
         else if (puzzleDefinition.puzzleType == PuzzleType.Simon)
         {
@@ -382,8 +383,6 @@ public class GameManager : MonoBehaviour
             };
         }
 
-        Debug.Log($"[CheckWin] puzzle={puzzleDefinition.gameName}, type={puzzleDefinition.puzzleType}, winCondition={puzzleDefinition.winCondition}, p1Count={player1Cubes.Count}, p2Count={player2Cubes.Count}, solved={solved}, puzzleSolved={puzzleSolved}");
-
         if (solved)
         {
             Debug.Log("Puzzle solved!");
@@ -394,23 +393,30 @@ public class GameManager : MonoBehaviour
 #if UNITY_IOS || UNITY_ANDROID
             Handheld.Vibrate();
 #endif
-            LoadNextPuzzle();
+            winSequenceCoroutine = StartCoroutine(CompleteWinAfterDelay(1f));
         }
 
         return solved;
     }
 
-private bool CheckBoardsIdentical()
+    private IEnumerator CompleteWinAfterDelay(float delaySeconds)
+    {
+        yield return new WaitForSeconds(delaySeconds);
+
+        winSequenceCoroutine = null;
+        ClearBoards();
+        LoadNextPuzzle();
+    }
+
+    private bool CheckBoardsIdentical()
     {
         if (player1Cubes.Count != player2Cubes.Count)
         {
-            Debug.Log($"[CheckBoardsIdentical] Count mismatch: p1={player1Cubes.Count}, p2={player2Cubes.Count}");
             return false;
         }
 
         for (int i = 0; i < player1Cubes.Count; i++)
         {
-            Debug.Log($"[CheckBoardsIdentical] [{i}] p1={player1Cubes[i].Data.state} vs p2={player2Cubes[i].Data.state}");
             if (player1Cubes[i].Data.state != player2Cubes[i].Data.state)
                 return false;
         }
@@ -504,12 +510,11 @@ private bool CheckBoardsIdentical()
 
             if (puzzleCube == null)
             {
-                Debug.LogError("PuzzleCube component missing from prefab");
                 return;
             }
 
             CubeState state = board.cells[i].startingState;
-            
+
             puzzleCube.Initialise(
                 new CubeData
                 {
@@ -523,24 +528,11 @@ private bool CheckBoardsIdentical()
                 : Random.Range(0, 5);
 
             puzzleCube.ApplyMaterialData(new CubeMaterialData
-                {
-                    state = state,
-                    style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, patternIndex)
-                });
-/*
-            puzzleCube.ApplyMaterialData(new CubeMaterialData
             {
                 state = state,
                 style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, patternIndex)
             });
-*/
-/*
-            puzzleCube.ApplyMaterialData(new CubeMaterialData
-                        {
-                            state = state,
-                            style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, 0)
-                        });
-*/
+
             cubeList.Add(puzzleCube);
         }
     }

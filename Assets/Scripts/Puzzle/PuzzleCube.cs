@@ -4,10 +4,13 @@ using UnityEngine;
 public class PuzzleCube : MonoBehaviour
 {
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
     private static readonly int PatternTexId = Shader.PropertyToID("_PatternTex");
     private static readonly int PatternTintId = Shader.PropertyToID("_PatternTint");
     private static readonly int HighlightId = Shader.PropertyToID("_Highlight");
-    [SerializeField] private float highlightScaleMultiplier = 1.15f;
+
+    [SerializeField] private float highlightScaleMultiplier = 1.35f;
+    [SerializeField] private Color highlightTintOverlay = new Color(0.45f, 0.45f, 0.45f, 1f);
 
     private Vector3 baseScale;
     private bool hasBaseScale;
@@ -18,7 +21,8 @@ public class PuzzleCube : MonoBehaviour
     public int CubeIndex;
 
     [Header("Colour & Pattern Visuals")]
-    [SerializeField] private Color[] fiveColours = new Color[5]
+    [SerializeField]
+    private Color[] fiveColours = new Color[5]
     {
         Color.red,
         Color.green,
@@ -29,7 +33,7 @@ public class PuzzleCube : MonoBehaviour
     [SerializeField] private Texture2D[] fivePatterns = new Texture2D[5];
     [SerializeField] private Color lightPatternTint = Color.white;
     [SerializeField] private Color darkPatternTint = new Color(0.12f, 0.12f, 0.12f, 1f);
-    [SerializeField] private float highlightBoostAmount = 0.3f;
+    [SerializeField] private float highlightBoostAmount = 0.6f;
 
     [Header("Audio")]
     [SerializeField] private AudioClip beepClip;
@@ -47,7 +51,6 @@ public class PuzzleCube : MonoBehaviour
 
     private void EnsureComponents()
     {
-
         if (!hasBaseScale)
         {
             baseScale = transform.localScale;
@@ -72,7 +75,6 @@ public class PuzzleCube : MonoBehaviour
     public void Highlight()
     {
         isHighlighted = true;
-        Debug.Log($"[PuzzleCube:{CubeIndex}] Highlight() on {gameObject.name}, renderer={(cubeRenderer != null)}, propBlock={(propBlock != null)}");
         ApplyVisualBlock();
         PlaySound();
     }
@@ -110,7 +112,6 @@ public class PuzzleCube : MonoBehaviour
     {
         int stateCount = System.Enum.GetValues(typeof(CubeState)).Length;
         Data.state = (CubeState)(((int)Data.state + 1) % stateCount);
-        Debug.Log($"[PuzzleCube:{CubeIndex}] Cycled to {Data.state}");
         hasCustomStyle = false;
         ShowColour();
     }
@@ -137,15 +138,21 @@ public class PuzzleCube : MonoBehaviour
             return;
 
         Color baseCol = GetResolvedBaseColour();
+        Color displayCol = isHighlighted
+            ? Color.Lerp(baseCol, Color.white, 0.35f) + highlightTintOverlay * 0.35f
+            : baseCol;
+        displayCol.a = baseCol.a;
+
         Texture2D patTex = GetResolvedPatternTexture();
 
         cubeRenderer.GetPropertyBlock(propBlock);
-        propBlock.SetColor(BaseColorId, baseCol);
+        propBlock.SetColor(BaseColorId, displayCol);
+        propBlock.SetColor(ColorId, displayCol);
 
         if (patTex != null)
             propBlock.SetTexture(PatternTexId, patTex);
 
-        float luminance = 0.2126f * baseCol.r + 0.7152f * baseCol.g + 0.0722f * baseCol.b;
+        float luminance = 0.2126f * displayCol.r + 0.7152f * displayCol.g + 0.0722f * displayCol.b;
         Color tint = luminance < 0.35f ? lightPatternTint : darkPatternTint;
         propBlock.SetColor(PatternTintId, tint);
         propBlock.SetFloat(HighlightId, isHighlighted ? highlightBoostAmount : 0f);
@@ -153,8 +160,6 @@ public class PuzzleCube : MonoBehaviour
         transform.localScale = isHighlighted
             ? baseScale * highlightScaleMultiplier
             : baseScale;
-
-        propBlock.SetFloat(HighlightId, 0f);
 
         cubeRenderer.SetPropertyBlock(propBlock);
     }

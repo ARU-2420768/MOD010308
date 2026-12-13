@@ -27,12 +27,19 @@ public static class PuzzleNameExtensions
     private static readonly Dictionary<PuzzleName, string> ConfirmMemorisedButtonText = new()
     {
         { PuzzleName.SystemCalibration, "Pattern Memorised" },
-        { PuzzleName.SignalRelay, "Sequence Memorised" },
+        { PuzzleName.SignalRelay, "Repeat Pattern" },
         { PuzzleName.GridReconstruction, "Grid Memorised" }
     };
 
+    private static readonly Dictionary<PuzzleName, string> MemorisedButtonText = new()
+    {
+        { PuzzleName.SystemCalibration, "System Stable" },
+        { PuzzleName.SignalRelay, "Pattern Memorised" },
+        { PuzzleName.GridReconstruction, "Grid Stable" }
+    };
 
-private static readonly Dictionary<PuzzleName, string> PassTurnButtonText = new()
+
+    private static readonly Dictionary<PuzzleName, string> PassTurnButtonText = new()
 {
     { PuzzleName.SystemCalibration, "Pass Device" },
     { PuzzleName.SignalRelay, "Pass Device" },
@@ -60,6 +67,12 @@ private static readonly Dictionary<PuzzleName, string> PassTurnButtonText = new(
             : puzzleName.ToString();
     }
 
+    public static string EndOfMemorising(this PuzzleName puzzleName)
+    {
+        return MemorisedButtonText.TryGetValue(puzzleName, out string label)
+            ? label
+            : puzzleName.ToString();
+    }
 
     public static string StartPassTurn(this PuzzleName puzzleName)
     {

@@ -5,6 +5,7 @@ public enum CubeState
     Blue,
     Yellow,
     Black,
+    White,
 
     ShortBuzz,
     LongBuzz,

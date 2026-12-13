@@ -204,6 +204,7 @@ public class ARRaycastTouchManager : MonoBehaviour
 
     private void HandleTap(Vector2 screenPosition, Camera cam)
     {
+
         if (Physics.Raycast(cam.ScreenPointToRay(screenPosition), out RaycastHit hit))
         {
             GameObject hitObject = hit.collider.gameObject;
@@ -247,6 +248,7 @@ public class ARRaycastTouchManager : MonoBehaviour
 
     private void HandleColourCubeTap(Collider hitCollider)
     {
+
         if (GameManager.Instance == null || GameManager.Instance._puzzleDefinition == null)
             return;
 

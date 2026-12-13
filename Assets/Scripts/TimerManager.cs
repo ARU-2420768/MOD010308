@@ -5,9 +5,9 @@ public class TimerManager : MonoBehaviour
 {
     [SerializeField] private TMP_Text timerText;
 
-    public static TimerManager Instance {get; private set;}
+    public static TimerManager Instance { get; private set; }
 
-    private float remainingTime = 600f;
+    private float remainingTime = 60f;
 
     public float RemainingTime => remainingTime;
 
@@ -56,7 +56,7 @@ public class TimerManager : MonoBehaviour
 
     public void UpdateObjectives()
     {
-        
+
     }
 
     public void AddPenalty(float seconds)

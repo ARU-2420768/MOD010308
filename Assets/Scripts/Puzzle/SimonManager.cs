@@ -22,7 +22,6 @@ public class SimonManager : MonoBehaviour
     {
         if (simonManager != null && simonManager != this)
         {
-            Debug.LogWarning($"[SimonManager] Duplicate SimonManager on {gameObject.name}; destroying extra instance.");
             Destroy(gameObject);
             return;
         }
@@ -35,7 +34,6 @@ public class SimonManager : MonoBehaviour
 
         if (cubes == null || cubes.Count == 0)
         {
-            Debug.LogWarning("[SimonCheck] Cannot generate sequence: cubes list is null or empty.");
             return;
         }
 
@@ -43,33 +41,55 @@ public class SimonManager : MonoBehaviour
         {
             sequence.Add(Random.Range(0, cubes.Count));
         }
-       Debug.Log($"[SimonCheck] Sequence generated (length={sequence.Count}): [{string.Join(",", sequence)}]");
     }
 
-    public void StartSimon()
+    public void RepeatSequence()
     {
-        Debug.Log($"[SimonManager:{GetInstanceID()}] StartSimon: cubes={(cubes != null ? cubes.Count : -1)}");
+        if (currentState == SimonState.Showing)
+            return;
+
+        IsSequenceCompleted = false;
+        playerIndex = 0;
+        StartCoroutine(ShowSequence());
+    }
+
+    public void StartSimon(bool keepExistingSequence = false, bool startWaitingForInput = false)
+    {
         if (GameManager.Instance == null || GameManager.Instance._puzzleDefinition == null)
         {
-            Debug.LogError("[SimonManager] GameManager or _puzzleDefinition is null.");
             return;
         }
 
         cubes = GameManager.Instance.GetCurrentBoard();
-        Debug.Log($"[SimonManager] StartSimon: cubes={(cubes != null ? cubes.Count : -1)}, seqLen={GameManager.Instance._puzzleDefinition.simonSequenceLength}, flash={GameManager.Instance._puzzleDefinition.simonFlashDuration}, pause={GameManager.Instance._puzzleDefinition.simonPauseDuration}");
-
+        if (cubes == null || cubes.Count == 0)
+        {
+            return;
+        }
 
         foreach (var cube in cubes)
         {
-            Debug.Log(
-                cube.Data.state
-            );
+            if (cube == null) continue;
+            Renderer r = cube.GetComponent<Renderer>();
+            if (r != null) r.enabled = true;
         }
+
         IsSequenceCompleted = false;
-        GenerateSequence(GameManager.Instance._puzzleDefinition.simonSequenceLength);
-        Debug.Log($"[SimonCheck] StartSimon OK: puzzle='{GameManager.Instance._puzzleDefinition.gameName}', cubeCount={cubes.Count}, state={currentState}");
-        StartCoroutine(ShowSequence());
-        Debug.Log(string.Join(",", sequence));
+        playerIndex = 0;
+
+        bool hasExisting = keepExistingSequence && sequence != null && sequence.Count > 0;
+        if (!hasExisting)
+        {
+            GenerateSequence(GameManager.Instance._puzzleDefinition.simonSequenceLength);
+        }
+
+        if (startWaitingForInput && sequence.Count > 0)
+        {
+            currentState = SimonState.WaitingForInput;
+        }
+        else
+        {
+            StartCoroutine(ShowSequence());
+        }
     }
 
     public bool CheckInput(int cubeIndex)
@@ -77,13 +97,11 @@ public class SimonManager : MonoBehaviour
 
         if (currentState != SimonState.WaitingForInput)
         {
-            Debug.LogWarning($"[SimonCheck] Input ignored: pressed={cubeIndex}, state={currentState}");
             return false;
         }
 
         if (cubeIndex != sequence[playerIndex])
         {
-            Debug.LogWarning($"[SimonCheck] Wrong input at step {playerIndex}: expected={sequence[playerIndex]}, pressed={cubeIndex}");
             IsSequenceCompleted = false;
             playerIndex = 0;
             return false;
@@ -93,8 +111,7 @@ public class SimonManager : MonoBehaviour
 
         if (playerIndex >= sequence.Count)
         {
-            Debug.Log($"[SimonCheck] Simon sequence completed for puzzle='{GameManager.Instance._puzzleDefinition.gameName}'");
-            IsSequenceCompleted = true;            playerIndex = 0;
+            IsSequenceCompleted = true; playerIndex = 0;
             wallManager.DamageWall(GameManager.Instance._puzzleDefinition.wallDamage);
             return true;
         }
@@ -106,9 +123,8 @@ public class SimonManager : MonoBehaviour
     {
         currentState = SimonState.Showing;
 
-    if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
+        if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
         {
-            Debug.LogWarning("[SimonManager] ShowSequence aborted: empty cubes or sequence.");
             currentState = SimonState.WaitingForInput;
             yield break;
         }
@@ -125,7 +141,7 @@ public class SimonManager : MonoBehaviour
 
         foreach (var index in sequence)
         {
-            
+
             cubes[index].Highlight();
 
             yield return new WaitForSeconds(
@@ -142,7 +158,6 @@ public class SimonManager : MonoBehaviour
         playerIndex = 0;
 
         currentState = SimonState.WaitingForInput;
-        Debug.Log($"[SimonCheck] Playback finished; waiting for {sequence.Count} inputs.");
     }
 
 }

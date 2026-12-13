@@ -10,7 +10,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ab4a91423ae7b9248b7e53f4e3365ac6, type: 3}
-  m_Name: Game8_Swap_Easy
+  m_Name: Game3_Swap_Easy
   m_EditorClassIdentifier: Assembly-CSharp::PuzzleDefinition
   gameName: Easy Simon Game 1
   unlockObjective: 
@@ -22,7 +22,7 @@ MonoBehaviour:
     until the board matches Player 1's board.
   puzzleType: 5
   puzzleName: 2
-  columns: 5
+  columns: 3
   rows: 1
   scrambleMoves: 10
   winCondition: 0

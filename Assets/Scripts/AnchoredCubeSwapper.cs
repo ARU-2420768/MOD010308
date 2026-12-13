@@ -17,11 +17,24 @@ public class AnchoredCubeSwapper : MonoBehaviour
     [SerializeField] private int colourCount = 5;
     [SerializeField] private int patternCount = 5;
 
+    [SerializeField] private Vector3 clueRowLocalOffset = new Vector3(0f, -0.07f, 0f);
+    [SerializeField] private Vector3 colourIndicatorLocalOffset = new Vector3(-0.035f, 0f, 0f);
+    [SerializeField] private Vector3 shapeIndicatorLocalOffset = new Vector3(0.035f, 0f, 0f);
+
+
+
     private readonly List<GameObject> targetDisplayObjects = new();
     private readonly List<ARAnchor> slotAnchors = new();
     private readonly List<PuzzleCube> slotCubes = new();
     private readonly List<CubeStyleData> roundTargetStyles = new();
     private readonly List<CubeStyleData> roundStartingStyles = new();
+
+    [Header("Pass & Play Clue Separation")]
+    [SerializeField] private Mesh[] shapeMeshes;
+    [SerializeField] private Vector3 colourClueLocalOffset = new Vector3(-0.04f, 0f, 0f);
+    [SerializeField] private Vector3 shapeClueLocalOffset = new Vector3(0.04f, 0f, 0f);
+    private readonly List<CubeStyleData> targetSlotStyles = new();
+    private bool allowPlayerSwaps = false;
 
     private PuzzleCube draggedCube;
     private int draggedSlotIndex = -1;
@@ -34,8 +47,10 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
     public void BeginDrag(PuzzleCube cube)
     {
+
         PuzzleDefinition def = GameManager.Instance != null ? GameManager.Instance._puzzleDefinition : null;
-        if (isSwapping || isDragging || cube == null || def == null)
+
+        if (!allowPlayerSwaps || isSwapping || isDragging || cube == null || def == null)
             return;
 
         if (def.maxSwapMoves > 0 && movesUsed >= def.maxSwapMoves)
@@ -53,6 +68,26 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
         isDragging = true;
         draggedCube.Highlight();
+    }
+
+    public bool AllowPlayerSwaps
+    {
+        get => allowPlayerSwaps;
+        set => allowPlayerSwaps = value;
+    }
+
+    private void GenerateTargetStyles(int slotCount, int cols, int rows)
+    {
+        targetSlotStyles.Clear();
+        int safeColours = Mathf.Max(1, colourCount);
+        int safePatterns = Mathf.Max(1, patternCount);
+
+        for (int i = 0; i < slotCount; i++)
+        {
+            int cIdx = Random.Range(0, safeColours);
+            int pIdx = Random.Range(0, safePatterns);
+            targetSlotStyles.Add(new CubeStyleData(cIdx, pIdx));
+        }
     }
 
     public void UpdateDrag(Vector2 screenPosition, Camera cam)
@@ -206,6 +241,9 @@ public class AnchoredCubeSwapper : MonoBehaviour
         isSwapping = false;
         movesUsed = 0;
 
+        roundTargetStyles.Clear();
+        roundStartingStyles.Clear();
+
         foreach (var anchor in slotAnchors)
         {
             if (anchor != null)
@@ -250,16 +288,25 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
         if (def == null || cubePrefab == null || origin == null || def.targetPattern == null)
         {
-            Debug.LogWarning($"[AnchoredCubeSwapper] BuildTargetDisplay skipped: def={(def != null)}, prefab={(cubePrefab != null)}, origin={(origin != null)}, pattern={(def?.targetPattern != null)}");
             return;
         }
-
-        Debug.Log($"[AnchoredCubeSwapper] BuildTargetDisplay origin='{origin.name}' pos={origin.position} rot={origin.rotation.eulerAngles} scale={origin.lossyScale} localOffset={localOffset} surfaceOffset={surfaceOffset}");
 
         int rows = def.rows;
         int cols = def.columns;
         int totalSlots = Mathf.Min(rows * cols, def.targetPattern.Length);
-        EnsureRoundStyles(totalSlots);
+
+        targetSlotStyles.Clear();
+        int safeColours = Mathf.Max(1, colourCount);
+        int safePatterns = Mathf.Max(1, patternCount);
+
+        Vector3 parentScale = origin.lossyScale;
+        Vector3 compScale = new Vector3(
+            1f / Mathf.Max(0.0001f, parentScale.x),
+            1f / Mathf.Max(0.0001f, parentScale.y),
+            1f / Mathf.Max(0.0001f, parentScale.z)
+        );
+        Vector3 desiredCubeScale = Vector3.Scale(cubePrefab.transform.localScale * 0.55f, compScale);
+        Vector3 desiredClueScale = Vector3.Scale(cubePrefab.transform.localScale * 0.35f, compScale);
 
         float spacingX = def.slotSpacing.x * 0.6f;
         float spacingZ = def.slotSpacing.y * 0.6f;
@@ -270,25 +317,60 @@ public class AnchoredCubeSwapper : MonoBehaviour
         {
             int c = i % cols;
             int r = i / cols;
-            Vector3 localPos = localOffset + new Vector3(c * spacingX - width * 0.5f, surfaceOffset, r * spacingZ - depth * 0.5f);
-            Vector3 worldPos = origin.TransformPoint(localPos);
+            Vector3 slotLocalPos = localOffset + new Vector3(c * spacingX - width * 0.5f, surfaceOffset, r * spacingZ - depth * 0.5f);
+            Vector3 slotWorldPos = origin.TransformPoint(slotLocalPos);
 
-            PuzzleCube previewCube = Instantiate(cubePrefab, worldPos, origin.rotation, origin);
-            previewCube.transform.localScale = cubePrefab.transform.localScale * 0.6f;
+            CubeStyleData targetStyle = (i < slotCubes.Count && slotCubes[i] != null)
+                ? slotCubes[i].MaterialData.style
+                : new CubeStyleData(Random.Range(0, safeColours), Random.Range(0, safePatterns));
+            targetSlotStyles.Add(targetStyle);
 
-            CubeStyleData targetStyle = i < roundTargetStyles.Count ? roundTargetStyles[i] : default;
-            previewCube.Initialise(new CubeData { active = true, state = def.targetPattern[i] });
-            previewCube.ApplyMaterialData(new CubeMaterialData { state = def.targetPattern[i], style = targetStyle });
+            GameObject slotGroup = new GameObject($"ClueSlot_{i}");
+            slotGroup.transform.SetParent(origin, false);
+            slotGroup.transform.position = slotWorldPos;
+            slotGroup.transform.rotation = origin.rotation;
 
-            Debug.Log($"[AnchoredCubeSwapper] TargetCube[{i}] localPos={localPos} worldPos={worldPos} rot={previewCube.transform.rotation.eulerAngles} lossyScale={previewCube.transform.lossyScale} style=({targetStyle.colourIndex},{targetStyle.patternIndex})");
+            // 1) Main target cube on top
+            PuzzleCube previewCube = Instantiate(cubePrefab, slotGroup.transform);
+            previewCube.name = $"TargetCube_{i}";
+            previewCube.transform.localPosition = Vector3.zero;
+            previewCube.transform.localScale = desiredCubeScale;
+            CubeState colState = (CubeState)Mathf.Clamp(targetStyle.colourIndex, 0, 4);
+            previewCube.Initialise(new CubeData { active = true, state = colState });
+            previewCube.ApplyMaterialData(new CubeMaterialData { state = colState, style = targetStyle });
+            foreach (Collider col in previewCube.GetComponentsInChildren<Collider>()) col.enabled = false;
 
-            foreach (Collider col in previewCube.GetComponentsInChildren<Collider>())
+            // 2) Row underneath holding separate colour and shape clues
+            GameObject clueRow = new GameObject($"ClueRow_{i}");
+            clueRow.transform.SetParent(slotGroup.transform, false);
+            clueRow.transform.localPosition = clueRowLocalOffset;
+            clueRow.transform.localRotation = Quaternion.identity;
+
+            PuzzleCube colourObj = Instantiate(cubePrefab, clueRow.transform);
+            colourObj.name = $"ClueColour_{i}";
+            colourObj.transform.localPosition = colourIndicatorLocalOffset;
+            colourObj.transform.localScale = desiredClueScale;
+            colourObj.Initialise(new CubeData { active = true, state = colState });
+            colourObj.ApplyMaterialData(new CubeMaterialData { state = colState, style = new CubeStyleData(targetStyle.colourIndex, -1) });
+            foreach (Collider col in colourObj.GetComponentsInChildren<Collider>()) col.enabled = false;
+
+            PuzzleCube shapeObj = Instantiate(cubePrefab, clueRow.transform);
+            shapeObj.name = $"ClueShape_{i}";
+            shapeObj.transform.localPosition = shapeIndicatorLocalOffset;
+            shapeObj.transform.localScale = desiredClueScale;
+            if (shapeMeshes != null && shapeMeshes.Length > 0)
             {
-                col.enabled = false;
+                MeshFilter mf = shapeObj.GetComponentInChildren<MeshFilter>();
+                if (mf != null)
+                    mf.sharedMesh = shapeMeshes[Mathf.Clamp(targetStyle.patternIndex, 0, shapeMeshes.Length - 1)];
             }
+            shapeObj.ApplyMaterialData(new CubeMaterialData { state = CubeState.White, style = new CubeStyleData(4, targetStyle.patternIndex) });
+            foreach (Collider col in shapeObj.GetComponentsInChildren<Collider>()) col.enabled = false;
 
-            targetDisplayObjects.Add(previewCube.gameObject);
+
+            targetDisplayObjects.Add(slotGroup);
         }
+
     }
 
     public void ClearTargetDisplay()
@@ -307,11 +389,9 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
         if (def == null || cubePrefab == null || origin == null)
         {
-            Debug.LogWarning($"[AnchoredCubeSwapper] SetupBoard skipped: def={(def != null)}, prefab={(cubePrefab != null)}, origin={(origin != null)}");
             return;
         }
 
-        Debug.Log($"[AnchoredCubeSwapper] SetupBoard origin='{origin.name}' pos={origin.position} rot={origin.rotation.eulerAngles} scale={origin.lossyScale} useAnchoredSlots={def.useAnchoredSlots} anchorManager={(anchorManager != null)} surfaceOffset={surfaceOffset}");
 
         int rows = def.rows;
         int cols = def.columns;
@@ -334,13 +414,11 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
             Vector3 worldPos = origin.TransformPoint(localPos);
             poses.Add(new Pose(worldPos, origin.rotation));
-            Debug.Log($"[AnchoredCubeSwapper] Pose[{i}] localPos={localPos} worldPos={worldPos} originRot={origin.rotation.eulerAngles}");
         }
 
         for (int i = 0; i < poses.Count; i++)
         {
             Transform parentTransform = origin;
-            bool anchored = false;
 
             if (def.useAnchoredSlots && anchorManager != null)
             {
@@ -349,11 +427,6 @@ public class AnchoredCubeSwapper : MonoBehaviour
                 {
                     slotAnchors.Add(anchorResult.value);
                     parentTransform = anchorResult.value.transform;
-                    anchored = true;
-                }
-                else
-                {
-                    Debug.LogWarning($"[AnchoredCubeSwapper] Slot[{i}] anchor failed status={anchorResult.status}; using origin='{origin.name}'");
                 }
             }
 
@@ -368,7 +441,6 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
             CubeStyleData startStyle = i < roundStartingStyles.Count ? roundStartingStyles[i] : default;
 
-            Debug.Log($"[AnchoredCubeSwapper] SlotCube[{i}] anchored={anchored} parent='{parentTransform.name}' parentRot={parentTransform.rotation.eulerAngles} cubePos={cube.transform.position} cubeRot={cube.transform.rotation.eulerAngles} lossyScale={cube.transform.lossyScale} style=({startStyle.colourIndex},{startStyle.patternIndex})");
 
             cube.Initialise(new CubeData { active = true, state = initialState });
             cube.ApplyMaterialData(new CubeMaterialData { state = initialState, style = startStyle });
@@ -398,6 +470,147 @@ public class AnchoredCubeSwapper : MonoBehaviour
         for (int i = 0; i < slotCubes.Count; i++)
         {
             if (slotCubes[i] == null || !slotCubes[i].MaterialData.style.Matches(roundTargetStyles[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    public void ScrambleForSecondPlayer(Transform origin, PuzzleDefinition def)
+    {
+        if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
+            return;
+
+        List<CubeStyleData> scrambled = new(targetSlotStyles);
+
+        // Fisher-Yates shuffle, re-shuffling if it happens to already match the target
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            for (int i = scrambled.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (scrambled[i], scrambled[j]) = (scrambled[j], scrambled[i]);
+            }
+
+            bool alreadySolved = true;
+            for (int i = 0; i < scrambled.Count; i++)
+            {
+                if (!scrambled[i].Matches(targetSlotStyles[i]))
+                {
+                    alreadySolved = false;
+                    break;
+                }
+            }
+
+            if (!alreadySolved)
+                break;
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            CubeState stateFromColour = (CubeState)Mathf.Clamp(scrambled[i].colourIndex, 0, 4);
+            slotCubes[i].ApplyMaterialData(new CubeMaterialData
+            {
+                state = stateFromColour,
+                style = scrambled[i]
+            });
+        }
+
+        allowPlayerSwaps = true;
+    }
+
+    public void StartPassAndPlayHandOff(Transform nextOrigin, PuzzleDefinition def)
+    {
+        ClearTargetDisplay();
+        if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count || def == null)
+            return;
+
+        List<CubeStyleData> scrambled = new(targetSlotStyles);
+
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            for (int i = scrambled.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (scrambled[i], scrambled[j]) = (scrambled[j], scrambled[i]);
+            }
+
+
+            bool allSame = true;
+            for (int i = 0; i < scrambled.Count; i++)
+            {
+                if (!scrambled[i].Matches(targetSlotStyles[i]))
+                {
+                    allSame = false;
+                    break;
+                }
+            }
+            if (!allSame) break;
+        }
+
+        if (nextOrigin != null)
+        {
+            int rows = def.rows;
+            int cols = def.columns;
+            float spacingX = def.slotSpacing.x;
+            float spacingZ = def.slotSpacing.y;
+            float gridWidth = (cols - 1) * spacingX;
+            float gridDepth = (rows - 1) * spacingZ;
+            float cubeHalfHeightWorld = 0.05f;
+            float localY = 0.5f + (cubeHalfHeightWorld + surfaceOffset) / Mathf.Max(0.0001f, nextOrigin.lossyScale.y);
+
+            for (int i = 0; i < slotCubes.Count; i++)
+            {
+                if (slotCubes[i] == null) continue;
+
+                int c = i % cols;
+                int r = i / cols;
+                Vector3 localPos = new Vector3(c * spacingX - gridWidth * 0.5f, localY, r * spacingZ - gridDepth * 0.5f);
+                Vector3 worldPos = nextOrigin.TransformPoint(localPos);
+
+                if (slotAnchors.Count > i && slotAnchors[i] != null)
+                {
+                    slotAnchors[i].transform.position = worldPos;
+                    slotAnchors[i].transform.rotation = nextOrigin.rotation;
+                    slotCubes[i].transform.SetParent(slotAnchors[i].transform, false);
+                }
+                else
+                {
+                    slotCubes[i].transform.SetParent(nextOrigin, false);
+                    slotCubes[i].transform.position = worldPos;
+                    slotCubes[i].transform.rotation = nextOrigin.rotation;
+                }
+
+                slotCubes[i].transform.localPosition = Vector3.zero;
+                slotCubes[i].transform.localRotation = Quaternion.identity;
+                slotCubes[i].gameObject.SetActive(true);
+                foreach (Collider col in slotCubes[i].GetComponentsInChildren<Collider>(true))
+                    col.enabled = true;
+            }
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null) continue;
+            CubeState colState = (CubeState)Mathf.Clamp(scrambled[i].colourIndex, 0, 4);
+            slotCubes[i].ApplyMaterialData(new CubeMaterialData { state = colState, style = scrambled[i] });
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null) continue;
+        }
+        allowPlayerSwaps = true;
+    }
+
+    public bool MatchesTargetGrid()
+    {
+        if (targetSlotStyles.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
+            return false;
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null || !slotCubes[i].MaterialData.style.Matches(targetSlotStyles[i]))
                 return false;
         }
 

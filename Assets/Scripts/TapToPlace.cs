@@ -19,8 +19,6 @@ public class TapToPlace : MonoBehaviour
     [SerializeField] private LineRenderer areaBoundary;
     [SerializeField] private ARAnchorManager anchorManager;
 
-    [Tooltip("Size of game area in metres")]
-    [SerializeField] private float areaSize = 3f;
 
     [Tooltip("Distance in meters to offset the model from the hit point.")]
     [SerializeField] private float forwardOffset = 3.0f;

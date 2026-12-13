@@ -57,7 +57,7 @@ public class PuzzleDefinition : ScriptableObject
 
     public CubeState[] targetPattern;
 
-    public bool IsSinglePlayerTargetMode()
+    public bool IsPatternShift()
     {
         return puzzleType == PuzzleType.PatternShift;
     }

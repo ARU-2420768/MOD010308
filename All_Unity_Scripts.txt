@@ -1,0 +1,3799 @@
+================================================================================
+FILE: Assets\Scripts\ActivateButtonSide.cs
+================================================================================
+
+using UnityEngine;
+
+public class ActivateButtonSide : MonoBehaviour
+{
+    public Player ownerPlayer = Player.Player1;
+}
+
+================================================================================
+FILE: Assets\Scripts\AnchoredCubeSwapper.cs
+================================================================================
+
+using System.Collections;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.XR.ARFoundation;
+
+public class AnchoredCubeSwapper : MonoBehaviour
+{
+    [SerializeField] private ARAnchorManager anchorManager;
+    [SerializeField] private PuzzleCube cubePrefab;
+    [SerializeField] private float dragLiftHeight = 0.04f;
+    [SerializeField] private float dragFollowLerp = 18f;
+    [SerializeField] private float maxDropDistance = 0.25f;
+    [SerializeField] private float surfaceOffset = 0.0005f;
+
+    [Header("Runtime Colour & Pattern Pool")]
+    [SerializeField] private int colourCount = 5;
+    [SerializeField] private int patternCount = 5;
+
+    [SerializeField] private Vector3 clueRowLocalOffset = new Vector3(0f, -0.07f, 0f);
+    [SerializeField] private Vector3 colourIndicatorLocalOffset = new Vector3(-0.035f, 0f, 0f);
+    [SerializeField] private Vector3 shapeIndicatorLocalOffset = new Vector3(0.035f, 0f, 0f);
+
+
+
+    private readonly List<GameObject> targetDisplayObjects = new();
+    private readonly List<ARAnchor> slotAnchors = new();
+    private readonly List<PuzzleCube> slotCubes = new();
+    private readonly List<CubeStyleData> roundTargetStyles = new();
+    private readonly List<CubeStyleData> roundStartingStyles = new();
+
+    [Header("Pass & Play Clue Separation")]
+    [SerializeField] private Mesh[] shapeMeshes;
+    [SerializeField] private Vector3 colourClueLocalOffset = new Vector3(-0.04f, 0f, 0f);
+    [SerializeField] private Vector3 shapeClueLocalOffset = new Vector3(0.04f, 0f, 0f);
+    private readonly List<CubeStyleData> targetSlotStyles = new();
+    private bool allowPlayerSwaps = false;
+
+    private PuzzleCube draggedCube;
+    private int draggedSlotIndex = -1;
+    private Vector3 dragBaseWorldPos;
+    private bool isDragging;
+    private bool isSwapping;
+    private int movesUsed;
+
+    public bool IsDragging => isDragging;
+
+    public void BeginDrag(PuzzleCube cube)
+    {
+
+        PuzzleDefinition def = GameManager.Instance != null ? GameManager.Instance._puzzleDefinition : null;
+
+        if (!allowPlayerSwaps || isSwapping || isDragging || cube == null || def == null)
+            return;
+
+        if (def.maxSwapMoves > 0 && movesUsed >= def.maxSwapMoves)
+            return;
+
+        int index = slotCubes.IndexOf(cube);
+        if (index < 0)
+            return;
+
+        draggedCube = cube;
+        draggedSlotIndex = index;
+        dragBaseWorldPos = slotAnchors.Count > index && slotAnchors[index] != null
+            ? slotAnchors[index].transform.position
+            : cube.transform.position;
+
+        isDragging = true;
+        draggedCube.Highlight();
+    }
+
+    public bool AllowPlayerSwaps
+    {
+        get => allowPlayerSwaps;
+        set => allowPlayerSwaps = value;
+    }
+
+    private void GenerateTargetStyles(int slotCount, int cols, int rows)
+    {
+        targetSlotStyles.Clear();
+        int safeColours = Mathf.Max(1, colourCount);
+        int safePatterns = Mathf.Max(1, patternCount);
+
+        for (int i = 0; i < slotCount; i++)
+        {
+            int cIdx = Random.Range(0, safeColours);
+            int pIdx = Random.Range(0, safePatterns);
+            targetSlotStyles.Add(new CubeStyleData(cIdx, pIdx));
+        }
+    }
+
+    public void UpdateDrag(Vector2 screenPosition, Camera cam)
+    {
+        if (!isDragging || draggedCube == null || cam == null)
+            return;
+
+        // Project pointer onto a horizontal plane at the lifted cube height
+        float planeY = dragBaseWorldPos.y + dragLiftHeight;
+        Plane dragPlane = new Plane(Vector3.up, new Vector3(0f, planeY, 0f));
+        Ray ray = cam.ScreenPointToRay(screenPosition);
+
+        if (dragPlane.Raycast(ray, out float enter))
+        {
+            Vector3 hitPoint = ray.GetPoint(enter);
+            draggedCube.transform.position = Vector3.Lerp(
+                draggedCube.transform.position,
+                hitPoint,
+                Time.deltaTime * dragFollowLerp
+            );
+        }
+    }
+
+    public void EndDrag(Vector2 screenPosition, Camera cam)
+    {
+        if (!isDragging || draggedCube == null)
+            return;
+
+        PuzzleDefinition def = GameManager.Instance != null ? GameManager.Instance._puzzleDefinition : null;
+        PuzzleCube sourceCube = draggedCube;
+        int sourceIndex = draggedSlotIndex;
+
+        sourceCube.Normal();
+        draggedCube = null;
+        draggedSlotIndex = -1;
+        isDragging = false;
+
+        PuzzleCube targetCube = FindDropTargetCube(screenPosition, cam, sourceCube);
+        int targetIndex = targetCube != null ? slotCubes.IndexOf(targetCube) : -1;
+
+        if (targetIndex >= 0 && targetIndex != sourceIndex && def != null)
+        {
+            StartCoroutine(SwapRoutine(sourceIndex, targetIndex, def.swapDuration));
+        }
+        else
+        {
+            // Snap back to original anchored slot if not dropped onto another cube
+            Transform home = (slotAnchors.Count > sourceIndex && slotAnchors[sourceIndex] != null)
+                ? slotAnchors[sourceIndex].transform
+                : sourceCube.transform.parent;
+
+            sourceCube.transform.position = home.position;
+        }
+    }
+
+    private PuzzleCube FindDropTargetCube(Vector2 screenPosition, Camera cam, PuzzleCube ignoredCube)
+    {
+        if (cam != null)
+        {
+            Ray ray = cam.ScreenPointToRay(screenPosition);
+            if (Physics.Raycast(ray, out RaycastHit hit))
+            {
+                PuzzleCube hitCube = hit.collider.GetComponentInParent<PuzzleCube>();
+                if (hitCube != null && hitCube != ignoredCube && slotCubes.Contains(hitCube))
+                {
+                    return hitCube;
+                }
+            }
+        }
+
+        // Fallback: closest other cube within maxDropDistance on XZ
+        PuzzleCube closest = null;
+        float bestDist = maxDropDistance;
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            PuzzleCube candidate = slotCubes[i];
+            if (candidate == null || candidate == ignoredCube)
+                continue;
+
+            Vector3 a = new Vector3(ignoredCube.transform.position.x, 0f, ignoredCube.transform.position.z);
+            Vector3 b = new Vector3(candidate.transform.position.x, 0f, candidate.transform.position.z);
+            float dist = Vector3.Distance(a, b);
+
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                closest = candidate;
+            }
+        }
+
+        return closest;
+    }
+
+    private IEnumerator SwapRoutine(int indexA, int indexB, float duration)
+    {
+        isSwapping = true;
+
+        PuzzleCube cubeA = slotCubes[indexA];
+        PuzzleCube cubeB = slotCubes[indexB];
+
+        Transform anchorA = slotAnchors.Count > indexA && slotAnchors[indexA] != null
+            ? slotAnchors[indexA].transform
+            : cubeA.transform.parent;
+        Transform anchorB = slotAnchors.Count > indexB && slotAnchors[indexB] != null
+            ? slotAnchors[indexB].transform
+            : cubeB.transform.parent;
+
+        Vector3 startA = cubeA.transform.position;
+        Vector3 startB = cubeB.transform.position;
+        Vector3 endA = anchorB.position;
+        Vector3 endB = anchorA.position;
+
+        slotCubes[indexA] = cubeB;
+        slotCubes[indexB] = cubeA;
+        cubeA.CubeIndex = indexB;
+        cubeB.CubeIndex = indexA;
+
+        float elapsed = 0f;
+        float safeDuration = Mathf.Max(0.05f, duration);
+
+        while (elapsed < safeDuration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / safeDuration);
+            cubeA.transform.position = Vector3.Lerp(startA, endA, t);
+            cubeB.transform.position = Vector3.Lerp(startB, endB, t);
+            yield return null;
+        }
+
+        cubeA.transform.SetParent(anchorB, false);
+        cubeB.transform.SetParent(anchorA, false);
+        cubeA.transform.localPosition = Vector3.zero;
+        cubeB.transform.localPosition = Vector3.zero;
+
+        cubeA.PlaySound();
+        movesUsed++;
+        isSwapping = false;
+
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.CheckWin();
+        }
+    }
+
+    public void ClearBoard()
+    {
+        draggedCube = null;
+        draggedSlotIndex = -1;
+        isDragging = false;
+        isSwapping = false;
+        movesUsed = 0;
+
+        roundTargetStyles.Clear();
+        roundStartingStyles.Clear();
+
+        foreach (var anchor in slotAnchors)
+        {
+            if (anchor != null)
+                Destroy(anchor.gameObject);
+        }
+        slotAnchors.Clear();
+
+        foreach (var cube in slotCubes)
+        {
+            if (cube != null)
+                Destroy(cube.gameObject);
+        }
+        slotCubes.Clear();
+    }
+
+    private void EnsureRoundStyles(int slotCount)
+    {
+        if (slotCount <= 0)
+            return;
+
+        if (roundTargetStyles.Count == slotCount && roundStartingStyles.Count == slotCount)
+            return;
+
+        GridStyleGenerator.GenerateRoundStyles(
+            slotCount: slotCount,
+            colourCount: colourCount,
+            patternCount: patternCount,
+            out List<CubeStyleData> generatedTargets,
+            out List<CubeStyleData> generatedStarts
+        );
+
+        roundTargetStyles.Clear();
+        roundTargetStyles.AddRange(generatedTargets);
+
+        roundStartingStyles.Clear();
+        roundStartingStyles.AddRange(generatedStarts);
+    }
+
+    public void BuildTargetDisplay(Transform origin, PuzzleDefinition def, Vector3 localOffset)
+    {
+        ClearTargetDisplay();
+
+        if (def == null || cubePrefab == null || origin == null || def.targetPattern == null)
+        {
+            return;
+        }
+
+        int rows = def.rows;
+        int cols = def.columns;
+        int totalSlots = Mathf.Min(rows * cols, def.targetPattern.Length);
+
+        targetSlotStyles.Clear();
+        int safeColours = Mathf.Max(1, colourCount);
+        int safePatterns = Mathf.Max(1, patternCount);
+
+        Vector3 parentScale = origin.lossyScale;
+        Vector3 compScale = new Vector3(
+            1f / Mathf.Max(0.0001f, parentScale.x),
+            1f / Mathf.Max(0.0001f, parentScale.y),
+            1f / Mathf.Max(0.0001f, parentScale.z)
+        );
+        Vector3 desiredCubeScale = Vector3.Scale(cubePrefab.transform.localScale * 0.55f, compScale);
+        Vector3 desiredClueScale = Vector3.Scale(cubePrefab.transform.localScale * 0.35f, compScale);
+
+        float spacingX = def.slotSpacing.x * 0.6f;
+        float spacingZ = def.slotSpacing.y * 0.6f;
+        float width = (cols - 1) * spacingX;
+        float depth = (rows - 1) * spacingZ;
+
+        for (int i = 0; i < totalSlots; i++)
+        {
+            int c = i % cols;
+            int r = i / cols;
+            Vector3 slotLocalPos = localOffset + new Vector3(c * spacingX - width * 0.5f, surfaceOffset, r * spacingZ - depth * 0.5f);
+            Vector3 slotWorldPos = origin.TransformPoint(slotLocalPos);
+
+            CubeStyleData targetStyle = (i < slotCubes.Count && slotCubes[i] != null)
+                ? slotCubes[i].MaterialData.style
+                : new CubeStyleData(Random.Range(0, safeColours), Random.Range(0, safePatterns));
+            targetSlotStyles.Add(targetStyle);
+
+            GameObject slotGroup = new GameObject($"ClueSlot_{i}");
+            slotGroup.transform.SetParent(origin, false);
+            slotGroup.transform.position = slotWorldPos;
+            slotGroup.transform.rotation = origin.rotation;
+
+            // 1) Main target cube on top
+            PuzzleCube previewCube = Instantiate(cubePrefab, slotGroup.transform);
+            previewCube.name = $"TargetCube_{i}";
+            previewCube.transform.localPosition = Vector3.zero;
+            previewCube.transform.localScale = desiredCubeScale;
+            CubeState colState = (CubeState)Mathf.Clamp(targetStyle.colourIndex, 0, 4);
+            previewCube.Initialise(new CubeData { active = true, state = colState });
+            previewCube.ApplyMaterialData(new CubeMaterialData { state = colState, style = targetStyle });
+            foreach (Collider col in previewCube.GetComponentsInChildren<Collider>()) col.enabled = false;
+
+            // 2) Row underneath holding separate colour and shape clues
+            GameObject clueRow = new GameObject($"ClueRow_{i}");
+            clueRow.transform.SetParent(slotGroup.transform, false);
+            clueRow.transform.localPosition = clueRowLocalOffset;
+            clueRow.transform.localRotation = Quaternion.identity;
+
+            PuzzleCube colourObj = Instantiate(cubePrefab, clueRow.transform);
+            colourObj.name = $"ClueColour_{i}";
+            colourObj.transform.localPosition = colourIndicatorLocalOffset;
+            colourObj.transform.localScale = desiredClueScale;
+            colourObj.Initialise(new CubeData { active = true, state = colState });
+            colourObj.ApplyMaterialData(new CubeMaterialData { state = colState, style = new CubeStyleData(targetStyle.colourIndex, -1) });
+            foreach (Collider col in colourObj.GetComponentsInChildren<Collider>()) col.enabled = false;
+
+            PuzzleCube shapeObj = Instantiate(cubePrefab, clueRow.transform);
+            shapeObj.name = $"ClueShape_{i}";
+            shapeObj.transform.localPosition = shapeIndicatorLocalOffset;
+            shapeObj.transform.localScale = desiredClueScale;
+            if (shapeMeshes != null && shapeMeshes.Length > 0)
+            {
+                MeshFilter mf = shapeObj.GetComponentInChildren<MeshFilter>();
+                if (mf != null)
+                    mf.sharedMesh = shapeMeshes[Mathf.Clamp(targetStyle.patternIndex, 0, shapeMeshes.Length - 1)];
+            }
+            shapeObj.ApplyMaterialData(new CubeMaterialData { state = CubeState.White, style = new CubeStyleData(4, targetStyle.patternIndex) });
+            foreach (Collider col in shapeObj.GetComponentsInChildren<Collider>()) col.enabled = false;
+
+
+            targetDisplayObjects.Add(slotGroup);
+        }
+
+    }
+
+    public void ClearTargetDisplay()
+    {
+        foreach (GameObject go in targetDisplayObjects)
+        {
+            if (go != null)
+                Destroy(go);
+        }
+        targetDisplayObjects.Clear();
+    }
+
+    public async Task SetupBoard(Transform origin, PuzzleDefinition def, BoardDefinition targetBoard)
+    {
+        ClearBoard();
+
+        if (def == null || cubePrefab == null || origin == null)
+        {
+            return;
+        }
+
+
+        int rows = def.rows;
+        int cols = def.columns;
+        int totalSlots = rows * cols;
+        EnsureRoundStyles(totalSlots);
+
+        float spacingX = def.slotSpacing.x;
+        float spacingZ = def.slotSpacing.y;
+        float width = (cols - 1) * spacingX;
+        float depth = (rows - 1) * spacingZ;
+
+        List<Pose> poses = new();
+        for (int i = 0; i < totalSlots; i++)
+        {
+            int c = i % cols;
+            int r = i / cols;
+            float cubeHalfHeightWorld = 0.05f;
+            float localY = 0.5f + (cubeHalfHeightWorld + surfaceOffset) / Mathf.Max(0.0001f, origin.lossyScale.y);
+            Vector3 localPos = new Vector3(c * spacingX - width * 0.5f, localY, r * spacingZ - depth * 0.5f);
+
+            Vector3 worldPos = origin.TransformPoint(localPos);
+            poses.Add(new Pose(worldPos, origin.rotation));
+        }
+
+        for (int i = 0; i < poses.Count; i++)
+        {
+            Transform parentTransform = origin;
+
+            if (def.useAnchoredSlots && anchorManager != null)
+            {
+                var anchorResult = await anchorManager.TryAddAnchorAsync(poses[i]);
+                if (anchorResult.status.IsSuccess() && anchorResult.value != null)
+                {
+                    slotAnchors.Add(anchorResult.value);
+                    parentTransform = anchorResult.value.transform;
+                }
+            }
+
+            PuzzleCube cube = Instantiate(cubePrefab, parentTransform);
+            cube.transform.localPosition = Vector3.zero;
+            cube.transform.localRotation = Quaternion.identity;
+            cube.CubeIndex = i;
+
+            CubeState initialState = (targetBoard != null && targetBoard.cells != null && i < targetBoard.cells.Length)
+                ? targetBoard.cells[i].startingState
+                : CubeState.Red;
+
+            CubeStyleData startStyle = i < roundStartingStyles.Count ? roundStartingStyles[i] : default;
+
+
+            cube.Initialise(new CubeData { active = true, state = initialState });
+            cube.ApplyMaterialData(new CubeMaterialData { state = initialState, style = startStyle });
+            slotCubes.Add(cube);
+        }
+    }
+
+    public bool MatchesPattern(CubeState[] pattern)
+    {
+        if (pattern == null || pattern.Length != slotCubes.Count)
+            return false;
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null || slotCubes[i].Data.state != pattern[i])
+                return false;
+        }
+
+        return true;
+    }
+
+    public bool MatchesRoundStyle()
+    {
+        if (roundTargetStyles.Count != slotCubes.Count)
+            return false;
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null || !slotCubes[i].MaterialData.style.Matches(roundTargetStyles[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    public void ScrambleForSecondPlayer(Transform origin, PuzzleDefinition def)
+    {
+        if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
+            return;
+
+        List<CubeStyleData> scrambled = new(targetSlotStyles);
+
+        // Fisher-Yates shuffle, re-shuffling if it happens to already match the target
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            for (int i = scrambled.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (scrambled[i], scrambled[j]) = (scrambled[j], scrambled[i]);
+            }
+
+            bool alreadySolved = true;
+            for (int i = 0; i < scrambled.Count; i++)
+            {
+                if (!scrambled[i].Matches(targetSlotStyles[i]))
+                {
+                    alreadySolved = false;
+                    break;
+                }
+            }
+
+            if (!alreadySolved)
+                break;
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            CubeState stateFromColour = (CubeState)Mathf.Clamp(scrambled[i].colourIndex, 0, 4);
+            slotCubes[i].ApplyMaterialData(new CubeMaterialData
+            {
+                state = stateFromColour,
+                style = scrambled[i]
+            });
+        }
+
+        allowPlayerSwaps = true;
+    }
+
+    public void StartPassAndPlayHandOff(Transform nextOrigin, PuzzleDefinition def)
+    {
+        ClearTargetDisplay();
+        if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count || def == null)
+            return;
+
+        List<CubeStyleData> scrambled = new(targetSlotStyles);
+
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            for (int i = scrambled.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (scrambled[i], scrambled[j]) = (scrambled[j], scrambled[i]);
+            }
+
+
+            bool allSame = true;
+            for (int i = 0; i < scrambled.Count; i++)
+            {
+                if (!scrambled[i].Matches(targetSlotStyles[i]))
+                {
+                    allSame = false;
+                    break;
+                }
+            }
+            if (!allSame) break;
+        }
+
+        if (nextOrigin != null)
+        {
+            int rows = def.rows;
+            int cols = def.columns;
+            float spacingX = def.slotSpacing.x;
+            float spacingZ = def.slotSpacing.y;
+            float gridWidth = (cols - 1) * spacingX;
+            float gridDepth = (rows - 1) * spacingZ;
+            float cubeHalfHeightWorld = 0.05f;
+            float localY = 0.5f + (cubeHalfHeightWorld + surfaceOffset) / Mathf.Max(0.0001f, nextOrigin.lossyScale.y);
+
+            for (int i = 0; i < slotCubes.Count; i++)
+            {
+                if (slotCubes[i] == null) continue;
+
+                int c = i % cols;
+                int r = i / cols;
+                Vector3 localPos = new Vector3(c * spacingX - gridWidth * 0.5f, localY, r * spacingZ - gridDepth * 0.5f);
+                Vector3 worldPos = nextOrigin.TransformPoint(localPos);
+
+                if (slotAnchors.Count > i && slotAnchors[i] != null)
+                {
+                    slotAnchors[i].transform.position = worldPos;
+                    slotAnchors[i].transform.rotation = nextOrigin.rotation;
+                    slotCubes[i].transform.SetParent(slotAnchors[i].transform, false);
+                }
+                else
+                {
+                    slotCubes[i].transform.SetParent(nextOrigin, false);
+                    slotCubes[i].transform.position = worldPos;
+                    slotCubes[i].transform.rotation = nextOrigin.rotation;
+                }
+
+                slotCubes[i].transform.localPosition = Vector3.zero;
+                slotCubes[i].transform.localRotation = Quaternion.identity;
+                slotCubes[i].gameObject.SetActive(true);
+                foreach (Collider col in slotCubes[i].GetComponentsInChildren<Collider>(true))
+                    col.enabled = true;
+            }
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null) continue;
+            CubeState colState = (CubeState)Mathf.Clamp(scrambled[i].colourIndex, 0, 4);
+            slotCubes[i].ApplyMaterialData(new CubeMaterialData { state = colState, style = scrambled[i] });
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null) continue;
+        }
+        allowPlayerSwaps = true;
+    }
+
+    public bool MatchesTargetGrid()
+    {
+        if (targetSlotStyles.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
+            return false;
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null || !slotCubes[i].MaterialData.style.Matches(targetSlotStyles[i]))
+                return false;
+        }
+
+        return true;
+    }
+}
+
+
+================================================================================
+FILE: Assets\Scripts\ARRaycastTouchManager.cs
+================================================================================
+
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+
+public class ARRaycastTouchManager : MonoBehaviour
+{
+    [Header("AR & References")]
+    [SerializeField] private Camera arCamera;
+    [SerializeField] private ARRaycastManager arRaycastManager;
+    [SerializeField] private AnchoredCubeSwapper cubeSwapper;
+
+    private readonly List<ARRaycastHit> arHits = new();
+    private bool isDraggingPatternCube;
+
+    private void Awake()
+    {
+        if (arCamera == null)
+            arCamera = Camera.main;
+
+        if (cubeSwapper == null)
+            cubeSwapper = FindFirstObjectByType<AnchoredCubeSwapper>();
+    }
+
+    private void Update()
+    {
+        Camera cam = arCamera != null ? arCamera : Camera.main;
+        if (cam == null)
+            return;
+
+        if (!TryReadPointer(out Vector2 pointerPos, out bool pressedThisFrame, out bool isHeld, out bool releasedThisFrame))
+            return;
+
+        if (IsPatternShiftActive())
+        {
+            HandlePatternShift(pointerPos, pressedThisFrame, isHeld, releasedThisFrame, cam);
+            return;
+        }
+
+        isDraggingPatternCube = false;
+
+        if (pressedThisFrame)
+        {
+            bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                return;
+
+            HandleTap(pointerPos, cam);
+        }
+    }
+
+    private bool IsPatternShiftActive()
+    {
+        return GameManager.Instance != null &&
+               GameManager.Instance._puzzleDefinition != null &&
+               GameManager.Instance._puzzleDefinition.puzzleType == PuzzleType.PatternShift;
+    }
+
+    private void HandlePatternShift(
+        Vector2 pointerPos,
+        bool pressedThisFrame,
+        bool isHeld,
+        bool releasedThisFrame,
+        Camera cam)
+    {
+        if (cubeSwapper == null)
+            cubeSwapper = FindFirstObjectByType<AnchoredCubeSwapper>();
+
+        if (pressedThisFrame)
+        {
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                return;
+
+            if (cubeSwapper != null && Physics.Raycast(cam.ScreenPointToRay(pointerPos), out RaycastHit hit))
+            {
+                PuzzleCube puzzleCube = hit.collider.GetComponentInParent<PuzzleCube>();
+                if (puzzleCube != null)
+                {
+                    cubeSwapper.BeginDrag(puzzleCube);
+                    isDraggingPatternCube = cubeSwapper.IsDragging;
+                    return;
+                }
+            }
+
+            HandleTap(pointerPos, cam);
+            return;
+        }
+
+        if (cubeSwapper == null)
+            return;
+
+        if (isHeld && (isDraggingPatternCube || cubeSwapper.IsDragging))
+        {
+            cubeSwapper.UpdateDrag(pointerPos, cam);
+            return;
+        }
+
+        if (releasedThisFrame && (isDraggingPatternCube || cubeSwapper.IsDragging))
+        {
+            cubeSwapper.EndDrag(pointerPos, cam);
+            isDraggingPatternCube = false;
+        }
+    }
+
+    private void HandlePatternShift1(
+        Vector2 pointerPos,
+        bool pressedThisFrame,
+        bool isHeld,
+        bool releasedThisFrame,
+        Camera cam)
+    {
+        if (cubeSwapper == null)
+            cubeSwapper = FindFirstObjectByType<AnchoredCubeSwapper>();
+
+        if (cubeSwapper == null)
+            return;
+
+        if (pressedThisFrame)
+        {
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                return;
+
+            if (Physics.Raycast(cam.ScreenPointToRay(pointerPos), out RaycastHit hit))
+            {
+                PuzzleCube puzzleCube = hit.collider.GetComponentInParent<PuzzleCube>();
+                if (puzzleCube != null)
+                {
+                    cubeSwapper.BeginDrag(puzzleCube);
+                    isDraggingPatternCube = cubeSwapper.IsDragging;
+                }
+            }
+            return;
+        }
+
+        if (isHeld && (isDraggingPatternCube || cubeSwapper.IsDragging))
+        {
+            cubeSwapper.UpdateDrag(pointerPos, cam);
+            return;
+        }
+
+        if (releasedThisFrame && (isDraggingPatternCube || cubeSwapper.IsDragging))
+        {
+            cubeSwapper.EndDrag(pointerPos, cam);
+            isDraggingPatternCube = false;
+        }
+    }
+
+    private bool TryReadPointer(
+        out Vector2 position,
+        out bool pressedThisFrame,
+        out bool isHeld,
+        out bool releasedThisFrame)
+    {
+        if (Pointer.current != null)
+        {
+            position = Pointer.current.position.ReadValue();
+            pressedThisFrame = Pointer.current.press.wasPressedThisFrame;
+            isHeld = Pointer.current.press.isPressed;
+            releasedThisFrame = Pointer.current.press.wasReleasedThisFrame;
+
+            return pressedThisFrame || isHeld || releasedThisFrame;
+        }
+
+        position = default;
+        pressedThisFrame = false;
+        isHeld = false;
+        releasedThisFrame = false;
+        return false;
+    }
+
+    private bool TryReadPointer1(
+        out Vector2 position,
+        out bool pressedThisFrame,
+        out bool isHeld,
+        out bool releasedThisFrame)
+    {
+        if (Touchscreen.current != null)
+        {
+            var touch = Touchscreen.current.primaryTouch;
+            position = touch.position.ReadValue();
+            pressedThisFrame = touch.press.wasPressedThisFrame;
+            isHeld = touch.press.isPressed;
+            releasedThisFrame = touch.press.wasReleasedThisFrame;
+            return pressedThisFrame || isHeld || releasedThisFrame;
+        }
+
+        if (Mouse.current != null)
+        {
+            position = Mouse.current.position.ReadValue();
+            pressedThisFrame = Mouse.current.leftButton.wasPressedThisFrame;
+            isHeld = Mouse.current.leftButton.isPressed;
+            releasedThisFrame = Mouse.current.leftButton.wasReleasedThisFrame;
+            return pressedThisFrame || isHeld || releasedThisFrame;
+        }
+
+        position = default;
+        pressedThisFrame = false;
+        isHeld = false;
+        releasedThisFrame = false;
+        return false;
+    }
+
+    private void HandleTap(Vector2 screenPosition, Camera cam)
+    {
+
+        if (Physics.Raycast(cam.ScreenPointToRay(screenPosition), out RaycastHit hit))
+        {
+            GameObject hitObject = hit.collider.gameObject;
+
+            switch (hitObject.tag)
+            {
+                case "ColourCube":
+                    HandleColourCubeTap(hit.collider);
+                    return;
+
+                case "ActivateButton":
+                    if (PlayerManager.Instance != null)
+                        PlayerManager.Instance.OnActivateButtonPressed(hitObject);
+                    return;
+
+                case "StartGame":
+                    StartTurn startTurn = hit.collider.GetComponentInParent<StartTurn>();
+                    if (startTurn != null)
+                        startTurn.StartGame();
+                    return;
+
+                case "ChangePlayerCube":
+                    EndTurn endTurn = hit.collider.GetComponentInParent<EndTurn>();
+                    if (endTurn != null)
+                        endTurn.SwitchUser();
+                    return;
+
+                case "Memorised":
+                    if (PlayerManager.Instance != null)
+                        PlayerManager.Instance.ConfirmBoardMemorised();
+                    return;
+            }
+        }
+
+        if (arRaycastManager != null &&
+            arRaycastManager.Raycast(screenPosition, arHits, TrackableType.PlaneWithinPolygon))
+        {
+            _ = arHits[0].pose;
+        }
+    }
+
+    private void HandleColourCubeTap(Collider hitCollider)
+    {
+
+        if (GameManager.Instance == null || GameManager.Instance._puzzleDefinition == null)
+            return;
+
+        PuzzleType currentType = GameManager.Instance._puzzleDefinition.puzzleType;
+
+        if (currentType == PuzzleType.Simon)
+        {
+            PuzzleCube puzzleCube = hitCollider.GetComponentInParent<PuzzleCube>();
+            if (SimonManager.Instance != null && puzzleCube != null)
+            {
+                bool completed = SimonManager.Instance.CheckInput(puzzleCube.CubeIndex);
+                if (completed && GameManager.Instance != null)
+                    GameManager.Instance.CheckWin();
+            }
+            return;
+        }
+
+        if (currentType == PuzzleType.PatternShift)
+            return;
+
+        if (!GameManager.Instance.CanCurrentPlayerChangeColours())
+        {
+            Debug.Log("Memorising player cannot change colours");
+            return;
+        }
+
+        TapToChangeColour colourCube = hitCollider.GetComponentInParent<TapToChangeColour>();
+        if (colourCube != null)
+            colourCube.LoopThroughColours();
+    }
+}
+
+================================================================================
+FILE: Assets\Scripts\BarBuzz.cs
+================================================================================
+
+using UnityEngine;
+
+public class BarBuzz : MonoBehaviour
+{
+
+    [Header("Buzz Information")]
+    [SerializeField] private float pulseSpeed = 14f;
+    [SerializeField] private float scalePulseAmount = 0.08f;
+    [SerializeField] private float flickerAmount = 0.15f;
+
+    [Header("Hit Penalty")]
+    [SerializeField] private float penaltySeconds = 15f;
+    [SerializeField] private float hitCooldown = 1.0f;
+    [SerializeField] private Camera mainCamera;
+
+    private Renderer barRenderer;
+    private MaterialPropertyBlock materialPropertyBlock;
+    private Vector3 baseScale;
+    private Color baseColour;
+    private float phaseOffset;
+    private float lastHitTime = -999f;
+    private static readonly int BaseColourID = Shader.PropertyToID("_BaseColour");
+
+    private void Awake()
+    {
+        barRenderer = GetComponent<Renderer>();
+        materialPropertyBlock = new MaterialPropertyBlock();
+        baseScale = transform.localScale;
+        phaseOffset = Random.Range(0f, Mathf.PI * 2f);
+
+        if (barRenderer.sharedMaterial != null && barRenderer.sharedMaterial.HasProperty(BaseColourID))
+        {
+            baseColour = barRenderer.sharedMaterial.GetColor(BaseColourID);
+        }
+    }
+
+    private void Update()
+    {
+        if (barRenderer == null || materialPropertyBlock == null)
+            return;
+
+        float wave = Mathf.Sin(Time.time * pulseSpeed + phaseOffset);
+        float microJitter = (Mathf.PerlinNoise(Time.time * 28f, phaseOffset) - 0.5f) * 2f;
+        float combined = (wave * 0.7f) + (microJitter * 0.3f);
+
+        // Pulse X and Z thickness while keeping Y height steady
+        float radiusFactor = 1f + combined * scalePulseAmount;
+        transform.localScale = new Vector3(
+            baseScale.x * radiusFactor,
+            baseScale.y,
+            baseScale.z * radiusFactor
+        );
+
+        // Modulate alpha/brightness slightly for an electrical hum
+        if (baseColour != default)
+        {
+            barRenderer.GetPropertyBlock(materialPropertyBlock);
+            Color c = baseColour;
+            float factor = Mathf.Clamp01(1f + combined * flickerAmount);
+            c.a = Mathf.Clamp01(baseColour.a * factor);
+            materialPropertyBlock.SetColor(BaseColourID, c);
+            barRenderer.SetPropertyBlock(materialPropertyBlock);
+        }
+    }
+
+    private void OnTriggerEnter(Collider other)
+    {
+        if (other.tag != "MainCamera")
+            return;
+
+        if (Time.time - lastHitTime < hitCooldown)
+            return;
+
+        lastHitTime = Time.time;
+
+        TimerManager timer = FindFirstObjectByType<TimerManager>();
+        if (timer != null)
+        {
+            timer.AddPenalty(penaltySeconds);
+#if UNITY_IOS || UNITY_ANDROID
+            Handheld.Vibrate();
+#endif
+        }
+        else
+        {
+            Debug.LogWarning("BarBuzz: No TimerManager found in scene.");
+        }
+    }
+
+
+}
+
+
+================================================================================
+FILE: Assets\Scripts\EndTurn.cs
+================================================================================
+
+using TMPro;
+using UnityEngine;
+
+public class EndTurn : MonoBehaviour
+{
+    [SerializeField] private Player player;
+    [SerializeField] private TextMeshPro playerMemorisedLabel;
+
+    public void SwitchUser()
+    {
+        PlayerManager pm = PlayerManager.Instance;
+        if (pm == null || !pm.PlayerHasMemorisedBoard || !pm.IsPlayerTurn(player))
+            return;
+
+#if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+#endif
+        pm.SwitchPlayer();
+        if (playerMemorisedLabel != null)
+            playerMemorisedLabel.text = "";
+    }
+}
+
+================================================================================
+FILE: Assets\Scripts\GameManager.cs
+================================================================================
+
+using System.Collections.Generic;
+using UnityEngine;
+using TMPro;
+using System.Collections;
+
+public class GameManager : MonoBehaviour
+{
+    private static GameManager gameManager;
+    public static GameManager Instance => gameManager;
+
+    [SerializeField] private PlayerManager playerManager;
+    [SerializeField] private GameObject cubePrefab;
+    [SerializeField] private Transform player1Table;
+    [SerializeField] private Transform player2Table;
+    [SerializeField] private PuzzleDefinition[] puzzleDefinitions;
+    [SerializeField] private SimonManager simonManager;
+    [SerializeField] private AnchoredCubeSwapper cubeSwapper;
+    [SerializeField] private GameObject prefabBar;
+    [SerializeField] private Transform playArea;
+    [SerializeField] private TextMeshProUGUI canvasStatusText;
+
+    [SerializeField] private TextMeshPro GameType_Player1;
+    [SerializeField] private TextMeshPro GameType_Player2;
+
+
+
+    public GamePhase CurrentPhase;
+    private int currentPuzzleIndex = 0;
+    private PuzzleDefinition puzzleDefinition;
+
+    public PuzzleDefinition _puzzleDefinition => puzzleDefinition;
+    private readonly List<PuzzleCube> player1Cubes = new();
+    private readonly List<PuzzleCube> player2Cubes = new();
+    private IPuzzleFeedback feedbackSystem;
+    private Coroutine winSequenceCoroutine;
+    private bool puzzleSolved = false;
+    public bool PuzzleSolved => puzzleSolved;
+
+    public void Awake()
+    {
+        if (gameManager == null)
+            gameManager = this;
+        if (puzzleDefinition == null && puzzleDefinitions != null && puzzleDefinitions.Length > 0)
+            puzzleDefinition = puzzleDefinitions[currentPuzzleIndex];
+    }
+
+    private void Start()
+    {
+        if (puzzleDefinitions == null || puzzleDefinitions.Length == 0)
+        {
+            Debug.LogError("No PuzzleDefinitions assigned.");
+            return;
+        }
+
+        puzzleDefinition = puzzleDefinitions[currentPuzzleIndex];
+        ConfigurePuzzleType();
+        UpdateCanvasDisplay();
+        SetUpBars();
+    }
+
+    public PuzzleName CurrentPuzzleName => puzzleDefinition == null
+        ? PuzzleName.SystemCalibration
+        : puzzleDefinition.puzzleType switch
+        {
+            PuzzleType.ColourMatch or PuzzleType.SoundMatch or PuzzleType.HapticMatch => PuzzleName.SystemCalibration,
+            PuzzleType.Simon => PuzzleName.SignalRelay,
+            PuzzleType.PatternShift => PuzzleName.GridReconstruction,
+            _ => PuzzleName.SystemCalibration
+        };
+
+    private void SetUpBars()
+    {
+        float startX = -0.225f;
+        for (int i = 0; i < 10; i++)
+        {
+            GameObject bar = Instantiate(prefabBar, playArea);
+            float offsetX = 0.05f;
+            bar.transform.localPosition = new Vector3(startX + offsetX * i, 0.15f, 0f);
+            bar.transform.localRotation = Quaternion.identity;
+        }
+    }
+
+    public List<PuzzleCube> GetCurrentBoard()
+    {
+        return playerManager.IsPlayer1Active()
+            ? player1Cubes
+            : player2Cubes;
+    }
+
+    public void ChangePuzzleDefinition(PuzzleDefinition newPuzzle)
+    {
+        puzzleDefinition = newPuzzle;
+        ConfigurePuzzleType();
+        UpdateCanvasDisplay();
+    }
+
+    private void ClearBoards()
+    {
+        foreach (PuzzleCube cube in player1Cubes)
+        {
+            if (cube != null)
+                Destroy(cube.gameObject);
+        }
+
+        foreach (PuzzleCube cube in player2Cubes)
+        {
+            if (cube != null)
+                Destroy(cube.gameObject);
+        }
+
+        player1Cubes.Clear();
+        player2Cubes.Clear();
+
+        if (cubeSwapper != null)
+        {
+            cubeSwapper.ClearTargetDisplay();
+            cubeSwapper.ClearBoard();
+        }
+    }
+
+    public void LoadNextPuzzle()
+    {
+        currentPuzzleIndex++;
+
+        if (currentPuzzleIndex >= puzzleDefinitions.Length)
+        {
+            Debug.Log("All puzzles completed!");
+            currentPuzzleIndex = 0;
+            UpdateCanvasDisplay();
+            return;
+        }
+
+        ChangePuzzleDefinition(puzzleDefinitions[currentPuzzleIndex]);
+        if (playerManager != null)
+            playerManager.RefreshUI();
+    }
+
+    public async void StartGame()
+    {
+        if (puzzleDefinition == null)
+            return;
+
+        puzzleSolved = false;
+        ClearBoards();
+
+        if (puzzleDefinition.puzzleType == PuzzleType.PatternShift)
+        {
+            bool p1Active = playerManager == null || playerManager.IsPlayer1Active();
+            Transform startTable = p1Active
+                ? (player1Table != null ? player1Table : player2Table)
+                : (player2Table != null ? player2Table : player1Table);
+
+            CurrentPhase = GamePhase.PatternMatching;
+
+            BoardDefinition targetBoard = CreateBoardFromTargetPattern(puzzleDefinition);
+            if (cubeSwapper != null && startTable != null)
+            {
+                cubeSwapper.AllowPlayerSwaps = false;
+                await cubeSwapper.SetupBoard(startTable, puzzleDefinition, targetBoard);
+                cubeSwapper.BuildTargetDisplay(
+                    startTable,
+                    puzzleDefinition,
+                    new Vector3(0f, 0.25f, 0.2f)
+                );
+            }
+
+            return;
+        }
+
+        BoardDefinition solutionBoard = GenerateSolutionBoard();
+
+        int[] cellPatterns = new int[solutionBoard.cells.Length];
+        for (int i = 0; i < cellPatterns.Length; i++)
+        {
+            cellPatterns[i] = Random.Range(0, 5);
+        }
+
+        CreatePlayerBoard(player1Table, solutionBoard, player1Cubes, cellPatterns);
+        CreatePlayerBoard(player2Table, solutionBoard, player2Cubes, cellPatterns);
+
+        if (puzzleDefinition.puzzleType == PuzzleType.Simon)
+        {
+            CurrentPhase = GamePhase.Simon;
+            simonManager.StartSimon();
+            return;
+        }
+
+        CurrentPhase = GamePhase.PatternMatching;
+        SetupPuzzle();
+        SwitchPlayer();
+    }
+
+    private void UpdateCanvasDisplay()
+    {
+        if (canvasStatusText == null || puzzleDefinitions == null || puzzleDefinitions.Length == 0)
+            return;
+
+        int currentGameNumber = Mathf.Clamp(currentPuzzleIndex + 1, 1, puzzleDefinitions.Length);
+        string objective = CurrentPuzzleName.ToDisplayString();
+
+        canvasStatusText.text = $"Objectives {currentGameNumber} / {puzzleDefinitions.Length}\nCurrent Objective: {objective}";
+    }
+
+    private BoardDefinition CreateBoardFromTargetPattern(PuzzleDefinition def)
+    {
+        int cellCount = def.rows * def.columns;
+        BoardDefinition board = new BoardDefinition
+        {
+            cells = new CellDefinition[cellCount]
+        };
+
+        bool hasValidPattern = def.targetPattern != null && def.targetPattern.Length >= cellCount;
+
+        for (int i = 0; i < cellCount; i++)
+        {
+            CubeState state = hasValidPattern
+                ? def.targetPattern[i]
+                : GetRandomColourState();
+
+            board.cells[i] = new CellDefinition
+            {
+                active = true,
+                startingState = state
+            };
+        }
+
+        return board;
+    }
+
+    public void SwitchPlayer()
+    {
+        if (puzzleDefinition != null && puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
+        {
+            Transform nextTable = playerManager != null && playerManager.IsPlayer1Active()
+                ? (player1Table != null ? player1Table : player2Table)
+                : (player2Table != null ? player2Table : player1Table);
+            cubeSwapper.StartPassAndPlayHandOff(nextTable, puzzleDefinition);
+            return;
+        }
+
+        SetBoardVisible(player1Cubes, playerManager.IsPlayer1Active());
+        SetBoardVisible(player2Cubes, !playerManager.IsPlayer1Active());
+    }
+
+    private BoardDefinition GenerateSolutionBoard()
+    {
+        BoardDefinition board = new BoardDefinition();
+        int cellCount = puzzleDefinition.rows * puzzleDefinition.columns;
+        board.cells = new CellDefinition[cellCount];
+
+        for (int i = 0; i < cellCount; i++)
+        {
+            board.cells[i] = new CellDefinition
+            {
+                active = true,
+                startingState = GetRandomColourState()
+            };
+        }
+
+        return board;
+    }
+
+    private void ConfigurePuzzleType()
+    {
+        switch (puzzleDefinition.puzzleType)
+        {
+            case PuzzleType.ColourMatch:
+                feedbackSystem = new ColourFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SystemCalibration.ToDisplayString();
+                break;
+
+            case PuzzleType.SoundMatch:
+                feedbackSystem = new SoundFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SystemCalibration.ToDisplayString();
+                break;
+
+            case PuzzleType.HapticMatch:
+                feedbackSystem = new HapticFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SystemCalibration.ToDisplayString();
+                break;
+
+            case PuzzleType.Simon:
+                feedbackSystem = new SimonFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.SignalRelay.ToDisplayString();
+                break;
+
+            case PuzzleType.PatternShift:
+                feedbackSystem = new ColourFeedback();
+                GameType_Player1.text = GameType_Player2.text = PuzzleName.GridReconstruction.ToDisplayString();
+                break;
+        }
+    }
+
+    private void SetBoardVisible(List<PuzzleCube> cubes, bool visible)
+    {
+        foreach (PuzzleCube cube in cubes)
+        {
+            if (cube != null)
+            {
+                Renderer r = cube.GetComponent<Renderer>();
+                if (r != null)
+                    r.enabled = visible;
+            }
+        }
+    }
+
+    private List<PuzzleCube> GetGuessingPlayerBoard()
+    {
+        return playerManager.IsPlayer1Active() ? player2Cubes : player1Cubes;
+    }
+
+    private void SetupPuzzle()
+    {
+        List<PuzzleCube> board = GetGuessingPlayerBoard();
+        ScrambleBoard(board, 3);
+    }
+
+    private void ScrambleBoard(List<PuzzleCube> cubes, int moves)
+    {
+        List<int> available = new();
+
+        for (int i = 0; i < cubes.Count; i++)
+            available.Add(i);
+
+        moves = Mathf.Min(moves, available.Count);
+
+        for (int i = 0; i < moves; i++)
+        {
+            int randomPos = Random.Range(0, available.Count);
+            int cubeIndex = available[randomPos];
+            available.RemoveAt(randomPos);
+
+            cubes[cubeIndex].Data.state = GetRandomColourState();
+            cubes[cubeIndex].ShowColour();
+        }
+    }
+
+    public bool CanCurrentPlayerChangeColours()
+    {
+        bool p1Active = playerManager != null && playerManager.IsPlayer1Active();
+        bool p1Mem = playerManager != null && playerManager.Player1IsMemorising;
+        bool result = p1Active != p1Mem;
+
+        return result;
+    }
+
+    private CubeState GetRandomColourState()
+    {
+        CubeState[] colours =
+        {
+            CubeState.Red,
+            CubeState.Green,
+            CubeState.Blue,
+            CubeState.Yellow,
+            CubeState.Black
+        };
+
+        return colours[Random.Range(0, colours.Length)];
+    }
+
+    public bool CheckWin()
+    {
+        if (puzzleDefinition == null)
+            return false;
+
+        bool solved;
+        if (puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
+        {
+            solved = cubeSwapper.MatchesTargetGrid();
+        }
+        else if (puzzleDefinition.puzzleType == PuzzleType.Simon)
+        {
+            solved = simonManager != null && simonManager.IsSequenceCompleted;
+        }
+        else
+        {
+            solved = puzzleDefinition.winCondition switch
+            {
+                WinCondition.BoardsIdentical => CheckBoardsIdentical(),
+                WinCondition.BoardsMirrored => CheckBoardsMirrored(),
+                WinCondition.BoardsRotated => CheckBoardsRotated(),
+                _ => false
+            };
+        }
+
+        if (solved)
+        {
+            Debug.Log("Puzzle solved!");
+            puzzleSolved = true;
+
+            TimerManager.Instance?.AddTime(45f);
+            playerManager?.PuzzleSolved();
+#if UNITY_IOS || UNITY_ANDROID
+            Handheld.Vibrate();
+#endif
+            winSequenceCoroutine = StartCoroutine(CompleteWinAfterDelay(1f));
+        }
+
+        return solved;
+    }
+
+    private IEnumerator CompleteWinAfterDelay(float delaySeconds)
+    {
+        yield return new WaitForSeconds(delaySeconds);
+
+        winSequenceCoroutine = null;
+        ClearBoards();
+        LoadNextPuzzle();
+    }
+
+    private bool CheckBoardsIdentical()
+    {
+        if (player1Cubes.Count != player2Cubes.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < player1Cubes.Count; i++)
+        {
+            if (player1Cubes[i].Data.state != player2Cubes[i].Data.state)
+                return false;
+        }
+
+        return true;
+    }
+
+    private bool CheckBoardsMirrored()
+    {
+        int columns = puzzleDefinition.columns;
+        int rows = puzzleDefinition.rows;
+
+        if (player1Cubes.Count < rows * columns || player2Cubes.Count < rows * columns)
+            return false;
+
+        for (int row = 0; row < rows; row++)
+        {
+            for (int col = 0; col < columns; col++)
+            {
+                int indexA = row * columns + col;
+                int indexB = row * columns + (columns - 1 - col);
+
+                if (player1Cubes[indexA].Data.state !=
+                    player2Cubes[indexB].Data.state)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private bool CheckBoardsRotated()
+    {
+        if (player1Cubes.Count != player2Cubes.Count)
+            return false;
+
+        int count = player1Cubes.Count;
+
+        for (int i = 0; i < count; i++)
+        {
+            int rotatedIndex = count - 1 - i;
+
+            if (player1Cubes[i].Data.state !=
+                player2Cubes[rotatedIndex].Data.state)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void CreatePlayerBoard(
+            Transform parent,
+            BoardDefinition board,
+            List<PuzzleCube> cubeList,
+            int[] cellPatterns = null)
+    {
+        const float spacingx = 0.2f;
+        const float spacingz = 0.3f;
+
+        int columns = puzzleDefinition.columns;
+        int rows = puzzleDefinition.rows;
+
+        float boardWidth = (columns - 1) * spacingx;
+        float boardHeight = (rows - 1) * spacingz;
+
+        for (int i = 0; i < board.cells.Length; i++)
+        {
+            if (!board.cells[i].active)
+                continue;
+
+            GameObject cube = Instantiate(cubePrefab, parent);
+
+            int column = i % columns;
+            int row = i / columns;
+
+            float x = column * spacingx - boardWidth * 0.5f;
+            float z = row * spacingz - boardHeight * 0.5f;
+
+            cube.transform.localPosition = new Vector3(
+                x,
+                0.55f,
+                z
+            );
+            cube.transform.localRotation = Quaternion.identity;
+
+            PuzzleCube puzzleCube = cube.GetComponent<PuzzleCube>();
+
+            if (puzzleCube == null)
+            {
+                return;
+            }
+
+            CubeState state = board.cells[i].startingState;
+
+            puzzleCube.Initialise(
+                new CubeData
+                {
+                    active = true,
+                    state = state
+                });
+            puzzleCube.CubeIndex = i;
+
+            int patternIndex = (cellPatterns != null && i < cellPatterns.Length)
+                ? cellPatterns[i]
+                : Random.Range(0, 5);
+
+            puzzleCube.ApplyMaterialData(new CubeMaterialData
+            {
+                state = state,
+                style = new CubeStyleData(puzzleCube.MaterialData.style.colourIndex, patternIndex)
+            });
+
+            cubeList.Add(puzzleCube);
+        }
+    }
+}
+
+================================================================================
+FILE: Assets\Scripts\PlayerManager.cs
+================================================================================
+
+using TMPro;
+using UnityEngine;
+
+public class PlayerManager : MonoBehaviour
+{
+    public static PlayerManager Instance { get; private set; }
+
+    [Header("World & References")]
+    [SerializeField] private Transform wall;
+    [SerializeField] private Camera arCamera;
+    [SerializeField] private GameManager gameManager;
+
+    [Header("Side Activate Buttons")]
+    [SerializeField] private ActivateButtonSide player1ActivateButton;
+    [SerializeField] private ActivateButtonSide player2ActivateButton;
+    [SerializeField] private TMP_Text player1ActivateLabel;
+    [SerializeField] private TMP_Text player2ActivateLabel;
+
+    [Header("Instructions & Prompts")]
+    [SerializeField] private TextMeshProUGUI screenInstructions;
+    [SerializeField] private TMP_Text player1MemorisedText;
+    [SerializeField] private TMP_Text player2MemorisedText;
+
+    [Header("Materials")]
+    [SerializeField] private Material waitingMaterial;
+    [SerializeField] private Material completedMaterial;
+
+    public PlayerPhase Player1Phase { get; private set; }
+    public PlayerPhase Player2Phase { get; private set; }
+    private bool hasRepeatedSignalPattern;
+
+    private bool clearInstructionsOnSolve;
+    private bool player1Active;
+    public bool Player2Active => !player1Active;
+    public Player ActivePlayer => player1Active ? Player.Player1 : Player.Player2;
+    public PlayerPhase ActivePlayerPhase => player1Active ? Player1Phase : Player2Phase;
+
+    public bool Player1IsMemorising { get; private set; }
+    public bool PlayerHasMemorisedBoard { get; private set; }
+    public bool GameInProgress { get; private set; }
+
+    private void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+    }
+
+    private void Start()
+    {
+        DeterminePlayerFromWall();
+        Player1IsMemorising = player1Active;
+        Player1Phase = player1Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
+        Player2Phase = player1Active ? PlayerPhase.Waiting : PlayerPhase.StartGame;
+        RefreshUI();
+    }
+
+    public bool IsPlayer1Active() => player1Active;
+
+    public bool IsPlayerTurn(Player player) =>
+        (player == Player.Player1 && player1Active) || (player == Player.Player2 && Player2Active);
+
+    public bool CurrentPlayerIsMemorising() => player1Active == Player1IsMemorising;
+
+    public PlayerPhase GetPlayerPhase(Player player) =>
+        player == Player.Player1 ? Player1Phase : Player2Phase;
+
+    public void SetPlayerPhase(Player player, PlayerPhase phase)
+    {
+        if (player == Player.Player1)
+            Player1Phase = phase;
+        else
+            Player2Phase = phase;
+    }
+
+    public void OnActivateButtonPressed(GameObject clickedButton = null)
+    {
+        Player owner = ResolveButtonOwner(clickedButton);
+        if (!IsPlayerTurn(owner))
+            return;
+
+        switch (GetPlayerPhase(owner))
+        {
+            case PlayerPhase.Waiting:
+            case PlayerPhase.StartGame:
+                StartRoundForActivePlayer();
+                break;
+
+            case PlayerPhase.Memorising:
+                bool isSignalRelay = gameManager != null &&
+                                     gameManager._puzzleDefinition != null &&
+                                     gameManager._puzzleDefinition.puzzleType == PuzzleType.Simon;
+
+                if (isSignalRelay && !hasRepeatedSignalPattern)
+                {
+                    hasRepeatedSignalPattern = true;
+                    if (SimonManager.Instance != null)
+                        SimonManager.Instance.RepeatSequence();
+                    RefreshUI();
+                    break;
+                }
+
+                hasRepeatedSignalPattern = false;
+                ConfirmBoardMemorised();
+                SetPlayerPhase(owner, PlayerPhase.Choosing);
+                RefreshUI();
+                break;
+
+            case PlayerPhase.Choosing:
+                SetPlayerPhase(owner, PlayerPhase.EndTurn);
+                RefreshUI();
+                break;
+
+            case PlayerPhase.EndTurn:
+                SwitchPlayer();
+                break;
+        }
+    }
+
+    public void StartRoundForActivePlayer()
+    {
+        hasRepeatedSignalPattern = false;
+        clearInstructionsOnSolve = false;
+        Player1IsMemorising = player1Active;
+        PlayerHasMemorisedBoard = false;
+        GameInProgress = true;
+        SetPlayerPhase(ActivePlayer, PlayerPhase.Memorising);
+
+        if (gameManager != null)
+            gameManager.StartGame();
+
+        RefreshUI();
+    }
+
+    public void ConfirmBoardMemorised()
+    {
+        if (!CurrentPlayerIsMemorising())
+            return;
+
+        PlayerHasMemorisedBoard = true;
+#if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+#endif
+    }
+
+    public void SwitchPlayer()
+    {
+        Player previousPlayer = ActivePlayer;
+        player1Active = !player1Active;
+
+        SetPlayerPhase(previousPlayer, PlayerPhase.Waiting);
+        SetPlayerPhase(ActivePlayer, GameInProgress ? PlayerPhase.Choosing : PlayerPhase.StartGame);
+
+        if (gameManager != null)
+            gameManager.SwitchPlayer();
+
+        RefreshUI();
+    }
+
+    public void PuzzleSolved()
+    {
+        hasRepeatedSignalPattern = false;
+        GameInProgress = false;
+        clearInstructionsOnSolve = true;
+        Player1Phase = player1Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
+        Player2Phase = Player2Active ? PlayerPhase.StartGame : PlayerPhase.Waiting;
+        RefreshUI();
+    }
+
+    public void RefreshUI()
+    {
+        UpdateInstructions();
+        UpdateMemorisedPrompts();
+        UpdateButton(Player.Player1, player1ActivateButton, player1ActivateLabel, Player1Phase);
+        UpdateButton(Player.Player2, player2ActivateButton, player2ActivateLabel, Player2Phase);
+    }
+
+    private void DeterminePlayerFromWall()
+    {
+        if (wall == null || arCamera == null)
+            return;
+
+        Vector3 localCam = wall.InverseTransformPoint(arCamera.transform.position);
+        player1Active = localCam.z < 0f;
+    }
+
+    private Player ResolveButtonOwner(GameObject clickedButton)
+    {
+        if (clickedButton != null)
+        {
+            ActivateButtonSide side = clickedButton.GetComponentInParent<ActivateButtonSide>();
+            if (side != null)
+                return side.ownerPlayer;
+
+            if (wall != null)
+                return wall.InverseTransformPoint(clickedButton.transform.position).z < 0f ? Player.Player1 : Player.Player2;
+        }
+
+        return ActivePlayer;
+    }
+
+    private void UpdateInstructions()
+    {
+        if (screenInstructions == null || gameManager == null || gameManager._puzzleDefinition == null)
+            return;
+
+        if (clearInstructionsOnSolve)
+        {
+            screenInstructions.text = string.Empty;
+            return;
+        }
+
+        screenInstructions.text = !player1Active
+            ? gameManager._puzzleDefinition.instructionsPlayer1
+            : gameManager._puzzleDefinition.instructionsPlayer2;
+
+    }
+
+    private void UpdateMemorisedPrompts()
+    {
+        if (player1MemorisedText != null)
+            player1MemorisedText.text = "";
+        if (player2MemorisedText != null)
+            player2MemorisedText.text = "";
+
+        if (!CurrentPlayerIsMemorising())
+            return;
+
+        const string prompt = "Click when you have memorised";
+        if (player1Active && player1MemorisedText != null)
+            player1MemorisedText.text = prompt;
+        else if (Player2Active && player2MemorisedText != null)
+            player2MemorisedText.text = prompt;
+    }
+
+    private void UpdateButton(Player player, ActivateButtonSide button, TMP_Text label, PlayerPhase phase)
+    {
+        bool isTurn = IsPlayerTurn(player);
+
+        if (button != null && waitingMaterial != null && completedMaterial != null)
+        {
+            Renderer rend = button.GetComponentInChildren<Renderer>();
+            if (rend != null)
+                rend.material = isTurn ? completedMaterial : waitingMaterial;
+        }
+
+        TMP_Text targetLabel = label != null
+            ? label
+            : (button != null ? button.GetComponentInChildren<TMP_Text>(true) : null);
+
+        if (targetLabel == null)
+        {
+            string buttonPath = button != null ? button.gameObject.name : "NULL";
+            int childCount = button != null ? button.transform.childCount : 0;
+            string firstChildName = (button != null && childCount > 0) ? button.transform.GetChild(0).name : "none";
+            return;
+        }
+
+        if (!isTurn || phase == PlayerPhase.Waiting)
+        {
+            targetLabel.text = "Waiting";
+            return;
+        }
+
+        PuzzleName puzzle = (gameManager != null && gameManager._puzzleDefinition != null)
+            ? gameManager._puzzleDefinition.puzzleName
+            : PuzzleName.SystemCalibration;
+
+        targetLabel.text = phase switch
+        {
+            PlayerPhase.StartGame => puzzle.StartString(),
+            PlayerPhase.Memorising => puzzle.StartConfirm(),
+            PlayerPhase.Choosing => puzzle.EndOfMemorising(),
+            PlayerPhase.EndTurn => puzzle.StartPassTurn(),
+            _ => "Activate"
+        };
+
+    }
+}
+
+================================================================================
+FILE: Assets\Scripts\StartTurn.cs
+================================================================================
+
+using UnityEngine;
+
+public class StartTurn : MonoBehaviour
+{
+    [SerializeField] private Player player;
+
+    public void StartGame()
+    {
+        PlayerManager pm = PlayerManager.Instance;
+        if (pm != null && pm.IsPlayerTurn(player))
+            pm.StartRoundForActivePlayer();
+    }
+}
+
+================================================================================
+FILE: Assets\Scripts\TapToChangeColour.cs
+================================================================================
+
+using UnityEngine;
+
+public class TapToChangeColour : MonoBehaviour
+{
+    private PuzzleCube puzzleCube;
+
+    private void Awake()
+    {
+        puzzleCube = GetComponent<PuzzleCube>();
+        if (puzzleCube == null)
+        {
+            Debug.LogError($"PuzzleCube missing from {gameObject.name}");
+        }
+    }
+
+
+    public void LoopThroughColours()
+    {
+
+        if (GameManager.Instance != null && GameManager.Instance.PuzzleSolved)
+            return;
+        puzzleCube.Data.state = (CubeState)(((int)puzzleCube.Data.state + 1) % 5);
+
+        puzzleCube.ShowColour();
+
+
+        GameManager.Instance.CheckWin();
+    }
+
+}
+
+
+
+
+================================================================================
+FILE: Assets\Scripts\TapToPlace.cs
+================================================================================
+
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+
+public class TapToPlace : MonoBehaviour
+{
+    [Tooltip("The AR Raycast Manager on the XR Origin.")]
+    [SerializeField] private ARRaycastManager raycastManager;
+    [SerializeField] private ARPlaneManager planeManager;
+
+    [Tooltip("Root GameSpace container that holds all gameplay objects.")]
+    [SerializeField] private Transform gameSpace;
+
+    [Tooltip("The model to place. It is hidden until you tap.")]
+    [SerializeField] private Transform model;
+    [SerializeField] private LineRenderer areaBoundary;
+    [SerializeField] private ARAnchorManager anchorManager;
+
+
+    [Tooltip("Distance in meters to offset the model from the hit point.")]
+    [SerializeField] private float forwardOffset = 3.0f;
+    [SerializeField] private bool _isModelSet = false;
+
+
+    [Header("Boundary Settings")]
+    [SerializeField] private float boundaryRadius = 3f;
+    [SerializeField] private int circleSegments = 36;
+
+    private ARAnchor wallAnchor;
+
+    // The raycast writes its results into this list.
+    readonly List<ARRaycastHit> hits = new List<ARRaycastHit>();
+
+    private Transform TargetTransform => gameSpace != null ? gameSpace : model;
+    public float BoundaryRadius => boundaryRadius;
+    private Vector3 boundaryCentre;
+    private Quaternion boundaryRotation = Quaternion.identity;
+
+    private void Start()
+    {
+        Transform target = TargetTransform;
+        if (target != null)
+        {
+            target.gameObject.SetActive(false);
+        }
+
+        if (model != null && model != target)
+        {
+            model.gameObject.SetActive(false);
+        }
+
+        if (areaBoundary != null)
+        {
+            areaBoundary.positionCount = 5;
+            areaBoundary.gameObject.SetActive(false);
+        }
+    }
+
+    private void Update()
+    {
+        if (ARSession.state != ARSessionState.SessionTracking)
+            return;
+
+        ShowPlacementPreview();
+
+        if (_isModelSet)
+            return;
+
+        if (Pointer.current == null ||
+            !Pointer.current.press.wasPressedThisFrame)
+            return;
+
+        Vector2 screenPosition =
+            Pointer.current.position.ReadValue();
+
+        if (raycastManager.Raycast(
+                screenPosition,
+                hits,
+                TrackableType.PlaneWithinPolygon))
+        {
+            Pose hitPose = hits[0].pose;
+
+            Vector3 spawnPosition = CalculateSpawnPosition(hitPose.position);
+            Quaternion facingRotation = GetFacingPlayerRotation(spawnPosition, hitPose.rotation);
+
+            Transform target = TargetTransform;
+            if (target != null)
+            {
+                target.SetPositionAndRotation(spawnPosition, facingRotation);
+                target.gameObject.SetActive(true);
+            }
+
+            if (model != null && model != target)
+            {
+                model.gameObject.SetActive(true);
+            }
+
+            DrawBoundary(spawnPosition, facingRotation);
+
+            _isModelSet = true;
+
+            boundaryCentre = spawnPosition;
+            boundaryRotation = facingRotation;
+
+            _ = AnchorWallAtPose(new Pose(spawnPosition, facingRotation));
+
+            if (raycastManager != null)
+                raycastManager.enabled = false;
+
+            if (planeManager != null)
+            {
+                planeManager.enabled = false;
+
+                foreach (var plane in planeManager.trackables)
+                {
+                    plane.gameObject.SetActive(false);
+                }
+            }
+        }
+    }
+
+    private Vector3 CalculateSpawnPosition(Vector3 hitPosition)
+    {
+        Vector3 spawnPosition = hitPosition;
+
+        if (Camera.main != null)
+        {
+            Vector3 camForward = Camera.main.transform.forward;
+            camForward.y = 0f;
+            if (camForward.sqrMagnitude > 0.0001f)
+            {
+                camForward.Normalize();
+                spawnPosition += camForward * forwardOffset;
+            }
+        }
+
+        return spawnPosition;
+    }
+
+    private Quaternion GetFacingPlayerRotation(Vector3 worldPosition, Quaternion fallbackRotation)
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+            return fallbackRotation;
+
+        Vector3 toPlayer = cam.transform.position - worldPosition;
+        toPlayer.y = 0f;
+
+        if (toPlayer.sqrMagnitude < 0.0001f)
+            return fallbackRotation;
+
+        return Quaternion.LookRotation(toPlayer.normalized, Vector3.up);
+    }
+
+    private async Task AnchorWallAtPose(Pose targetPose)
+    {
+        Transform target = TargetTransform;
+        if (anchorManager == null || target == null)
+            return;
+
+        if (wallAnchor != null)
+        {
+            if (target.parent == wallAnchor.transform)
+            {
+                target.SetParent(null, true);
+            }
+            Destroy(wallAnchor.gameObject);
+            wallAnchor = null;
+        }
+
+        var result = await anchorManager.TryAddAnchorAsync(targetPose);
+        if (result.status.IsSuccess() && result.value != null)
+        {
+            wallAnchor = result.value;
+            target.SetParent(wallAnchor.transform, true);
+            Debug.Log("GameSpace anchored to world pose and oriented toward player.");
+        }
+        else
+        {
+            Debug.LogWarning($"Failed to anchor GameSpace: {result.status}");
+        }
+    }
+
+    private void ShowPlacementPreview()
+    {
+        if (_isModelSet || raycastManager == null || areaBoundary == null)
+            return;
+
+        Vector2 centreScreen =
+            new Vector2(
+                Screen.width * 0.5f,
+                Screen.height * 0.5f);
+
+        if (raycastManager.Raycast(
+                centreScreen,
+                hits,
+                TrackableType.PlaneWithinPolygon))
+        {
+            Pose hitPose = hits[0].pose;
+
+            Vector3 previewPosition = CalculateSpawnPosition(hitPose.position);
+            Quaternion facingRotation = GetFacingPlayerRotation(previewPosition, hitPose.rotation);
+
+            areaBoundary.gameObject.SetActive(true);
+
+            DrawBoundary(previewPosition, facingRotation);
+        }
+    }
+
+    private void DrawBoundary(Vector3 centre, Quaternion rotation)
+    {
+        if (areaBoundary == null || boundaryRadius <= 0f)
+            return;
+
+        int segments = Mathf.Max(8, circleSegments);
+        areaBoundary.loop = true;
+        areaBoundary.positionCount = segments;
+
+        float yOffset = -1.5f;
+
+        for (int i = 0; i < segments; i++)
+        {
+            float angle = (i / (float)segments) * Mathf.PI * 2f;
+            Vector3 localOffset = new Vector3(
+                Mathf.Cos(angle) * boundaryRadius,
+                yOffset,
+                Mathf.Sin(angle) * boundaryRadius
+            );
+
+            Vector3 point = centre + (rotation * localOffset);
+            areaBoundary.SetPosition(i, point);
+        }
+    }
+
+    public Vector3 ClampToCircularBoundary(Vector3 worldPos)
+    {
+        if (!_isModelSet || boundaryRadius <= 0f)
+        {
+            return worldPos;
+        }
+
+        Vector3 offset = worldPos - boundaryCentre;
+        offset.y = 0f;
+
+        float sqrRadius = boundaryRadius * boundaryRadius;
+        if (offset.sqrMagnitude > sqrRadius)
+        {
+            offset = offset.normalized * boundaryRadius;
+        }
+
+        return new Vector3(boundaryCentre.x + offset.x, worldPos.y, boundaryCentre.z + offset.z);
+    }
+
+    public bool IsOutsideCircularBoundary(Vector3 worldPos)
+    {
+        if (!_isModelSet || boundaryRadius <= 0f)
+        {
+            return false;
+        }
+
+        Vector2 posXZ = new Vector2(worldPos.x, worldPos.z);
+        Vector2 centreXZ = new Vector2(boundaryCentre.x, boundaryCentre.z);
+        return Vector2.Distance(posXZ, centreXZ) > boundaryRadius;
+    }
+
+
+}
+
+================================================================================
+FILE: Assets\Scripts\TimerManager.cs
+================================================================================
+
+using TMPro;
+using UnityEngine;
+
+public class TimerManager : MonoBehaviour
+{
+    [SerializeField] private TMP_Text timerText;
+
+    public static TimerManager Instance {get; private set;}
+
+    private float remainingTime = 600f;
+
+    public float RemainingTime => remainingTime;
+
+    private bool timerRunning = true;
+
+    private void Awake()
+    {
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+    }
+
+    private void Update()
+    {
+        if (!timerRunning)
+            return;
+
+        remainingTime -= Time.deltaTime;
+
+        if (remainingTime <= 0)
+        {
+            remainingTime = 0;
+
+            timerRunning = false;
+
+            GameOver();
+        }
+
+        UpdateDisplay();
+    }
+
+    private void UpdateDisplay()
+    {
+        int minutes =
+            Mathf.FloorToInt(remainingTime / 60);
+
+        int seconds =
+            Mathf.FloorToInt(remainingTime % 60);
+
+        timerText.color = remainingTime < 30f ? Color.red : Color.white;
+
+        timerText.text =
+            $"GRID RESET IN:\n{minutes:00}:{seconds:00}";
+    }
+
+    public void UpdateObjectives()
+    {
+        
+    }
+
+    public void AddPenalty(float seconds)
+    {
+        remainingTime -= seconds;
+    }
+
+    public void AddTime(float seconds)
+    {
+        remainingTime += seconds;
+        if (remainingTime > 0f)
+        {
+            timerRunning = true;
+        }
+        UpdateDisplay();
+    }
+
+    private void GameOver()
+    {
+        Debug.Log("GRID RESET FAILED");
+    }
+}
+
+================================================================================
+FILE: Assets\Scripts\WallManager.cs
+================================================================================
+
+using UnityEngine;
+public class WallManager : MonoBehaviour
+{
+    [SerializeField] private GameObject wall;
+    [SerializeField] private GameObject intactWall;
+    [SerializeField] private GameObject crackedWall;
+    [SerializeField] private GameObject smallGapWall;
+    [SerializeField] private GameObject largeGapWall;
+
+    [SerializeField]
+    private int wallHealth = 100;
+
+    [ContextMenu("Damage 25")]
+    private void Damage25()
+    {
+        DamageWall(25);
+    }
+    [ContextMenu("Reset Wall")]
+    private void ResetWall()
+    {
+        wallHealth = 100;
+        UpdateVisuals();
+    }
+    private void Start()
+    {
+        UpdateVisuals();
+    }
+
+    public void DamageWall(int amount)
+    {
+        wallHealth -= amount;
+
+        UpdateVisuals();
+
+        if (wallHealth <= 0)
+        {
+            DestroyWall();
+        }
+    }
+
+    private void UpdateVisuals()
+    {
+        intactWall.SetActive(false);
+        crackedWall.SetActive(false);
+        smallGapWall.SetActive(false);
+        largeGapWall.SetActive(false);
+
+        if (wallHealth > 75)
+        {
+            intactWall.SetActive(true);
+        }
+        else if (wallHealth > 50)
+        {
+            crackedWall.SetActive(true);
+        }
+        else if (wallHealth > 25)
+        {
+            smallGapWall.SetActive(true);
+        }
+        else if (wallHealth > 0)
+        {
+            largeGapWall.SetActive(true);
+        }
+
+    }
+
+    private void DestroyWall()
+    {
+        intactWall.SetActive(false);
+        crackedWall.SetActive(false);
+        smallGapWall.SetActive(false);
+        largeGapWall.SetActive(false);
+
+        Debug.Log("Wall Destroyed");
+    }
+
+}
+
+================================================================================
+FILE: Assets\Scripts\Enum\CubeState.cs
+================================================================================
+.
+public enum CubeState
+{
+    Red,
+    Green,
+    Blue,
+    Yellow,
+    Black,
+    White,
+
+    ShortBuzz,
+    LongBuzz,
+
+    LowTone,
+    MidTone,
+    HighTone
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\Game.cs
+================================================================================
+.
+public enum Game
+{
+    Game1,
+    Game2
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\GameLevel.cs
+================================================================================
+.
+public enum GameLevel
+{
+    Easy,
+    Medium,
+    Hard,
+    Epic
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\GamePhase.cs
+================================================================================
+.
+public enum GamePhase
+{
+    Simon,
+    PatternMatching,
+    Complete
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\HapticPattern.cs
+================================================================================
+.
+public enum HapticPattern
+{
+    Red,
+    Green,
+    Blue,
+    Yellow,
+    Black
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\Player.cs
+================================================================================
+.
+public enum Player
+{
+    Player1,
+    Player2
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\PlayerPhase.cs
+================================================================================
+.
+public enum PlayerPhase
+{
+    Waiting,     // Idle / not this player's active step yet
+    StartGame,   // Ready to start or reveal the puzzle
+    Memorising,  // Actively viewing/memorising the board or sequence (preferable over past-tense "Memorised")
+    Choosing,    // Actively making moves, swapping/tapping cubes, or repeating sequence
+    EndTurn,     // Finished action; ready to pass device / end turn
+    Solved       // Puzzle completed / round won
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\PuzzleName.cs
+================================================================================
+.
+using System.Collections.Generic;
+
+public enum PuzzleName
+{
+    SystemCalibration,
+    SignalRelay,
+    GridReconstruction
+}
+
+
+public static class PuzzleNameExtensions
+{
+    private static readonly Dictionary<PuzzleName, string> DisplayNames = new()
+    {
+        { PuzzleName.SystemCalibration, "System Calibration" },
+        { PuzzleName.SignalRelay, "Signal Relay" },
+        { PuzzleName.GridReconstruction, "Grid Reconstruction" }
+    };
+
+    private static readonly Dictionary<PuzzleName, string> StartPuzzleText = new()
+    {
+        { PuzzleName.SystemCalibration, "Show Calibration" },
+        { PuzzleName.SignalRelay, "Show Relay" },
+        { PuzzleName.GridReconstruction, "Show Grid" }
+    };
+
+    private static readonly Dictionary<PuzzleName, string> ConfirmMemorisedButtonText = new()
+    {
+        { PuzzleName.SystemCalibration, "Pattern Memorised" },
+        { PuzzleName.SignalRelay, "Repeat Pattern" },
+        { PuzzleName.GridReconstruction, "Grid Memorised" }
+    };
+
+    private static readonly Dictionary<PuzzleName, string> MemorisedButtonText = new()
+    {
+        { PuzzleName.SystemCalibration, "System Stable" },
+        { PuzzleName.SignalRelay, "Pattern Memorised" },
+        { PuzzleName.GridReconstruction, "Grid Stable" }
+    };
+
+
+    private static readonly Dictionary<PuzzleName, string> PassTurnButtonText = new()
+{
+    { PuzzleName.SystemCalibration, "Pass Device" },
+    { PuzzleName.SignalRelay, "Pass Device" },
+    { PuzzleName.GridReconstruction, "Pass Device" }
+};
+
+    public static string ToDisplayString(this PuzzleName puzzleName)
+    {
+        return DisplayNames.TryGetValue(puzzleName, out string label)
+            ? label
+            : puzzleName.ToString();
+    }
+
+    public static string StartString(this PuzzleName puzzleName)
+    {
+        return StartPuzzleText.TryGetValue(puzzleName, out string label)
+            ? label
+            : puzzleName.ToString();
+    }
+
+    public static string StartConfirm(this PuzzleName puzzleName)
+    {
+        return ConfirmMemorisedButtonText.TryGetValue(puzzleName, out string label)
+            ? label
+            : puzzleName.ToString();
+    }
+
+    public static string EndOfMemorising(this PuzzleName puzzleName)
+    {
+        return MemorisedButtonText.TryGetValue(puzzleName, out string label)
+            ? label
+            : puzzleName.ToString();
+    }
+
+    public static string StartPassTurn(this PuzzleName puzzleName)
+    {
+        return PassTurnButtonText.TryGetValue(puzzleName, out string label)
+            ? label
+            : puzzleName.ToString();
+    }
+
+
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\PuzzleType.cs
+================================================================================
+.
+public enum PuzzleType
+{
+    ColourMatch,
+    SoundMatch,
+    HapticMatch,
+    Simon,
+    Mixed,
+    PatternShift
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\SimonState.cs
+================================================================================
+.
+public enum SimonState
+{
+    Showing,
+    WaitingForInput,
+    Success,
+    Failed
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\WallState.cs
+================================================================================
+.
+public enum WallState
+{
+    Intact,
+    Cracked,
+    SmallGap,
+    LargeGap,
+    Destroyed
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Enum\WinCondition.cs
+================================================================================
+.
+public enum WinCondition
+{
+    BoardsIdentical,
+    BoardsMirrored,
+    BoardsRotated,
+    SpecificPattern
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Interface\IPuzzleFeedback.cs
+================================================================================
+.
+public interface IPuzzleFeedback
+{
+    void RevealCube(PuzzleCube cube);
+    void PlaySuccess();
+    void PlayTurnEnd();
+}.
+.
+================================================================================
+FILE: Assets\Scripts\PrefabScripts\CubeMaterialData.cs
+================================================================================
+.
+[System.Serializable]
+public class CubeMaterialData
+{
+    public CubeState state;
+    public CubeStyleData style;
+}.
+.
+================================================================================
+FILE: Assets\Scripts\PrefabScripts\CubeStyleApplier.cs
+================================================================================
+.
+using UnityEngine;
+
+public class CubeStyleApplier : MonoBehaviour
+{
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int PatternTexId = Shader.PropertyToID("_PatternTex");
+    private static readonly int PatternTintId = Shader.PropertyToID("_PatternTint");
+    private static readonly int HighlightId = Shader.PropertyToID("_Highlight");
+
+    [SerializeField] private Renderer targetRenderer;
+    [SerializeField] private Color[] colours = new Color[5]
+    {
+        Color.red,
+        Color.blue,
+        Color.green,
+        Color.yellow,
+        Color.black
+    };
+    [SerializeField] private Texture2D[] patterns = new Texture2D[5];
+    [SerializeField] private Color lightPatternColour = Color.white;
+    [SerializeField] private Color darkPatternColour = new Color(0.1f, 0.1f, 0.1f);
+
+    private MaterialPropertyBlock _block;
+    private int _colourIndex;
+    private int _patternIndex;
+    private bool _isHighlighted;
+
+    private void Awake()
+    {
+        if (targetRenderer == null)
+            targetRenderer = GetComponentInChildren<Renderer>();
+
+        _block = new MaterialPropertyBlock();
+    }
+
+    public void SetStyle(int colourIndex, int patternIndex)
+    {
+        if (colours.Length > 0)
+            _colourIndex = Mathf.Clamp(colourIndex, 0, colours.Length - 1);
+
+        if (patterns.Length > 0)
+            _patternIndex = Mathf.Clamp(patternIndex, 0, patterns.Length - 1);
+
+        Apply();
+    }
+
+    public void SetHighlighted(bool highlighted)
+    {
+        _isHighlighted = highlighted;
+        Apply();
+    }
+
+    private void Apply()
+    {
+        if (targetRenderer == null)
+            return;
+
+        targetRenderer.GetPropertyBlock(_block);
+
+        Color baseCol = colours.Length > 0 ? colours[_colourIndex] : Color.white;
+        _block.SetColor(BaseColorId, baseCol);
+
+        if (patterns.Length > 0 && patterns[_patternIndex] != null)
+            _block.SetTexture(PatternTexId, patterns[_patternIndex]);
+
+        // Use a light pattern on dark cubes and a dark pattern on bright cubes
+        float brightness = 0.299f * baseCol.r + 0.587f * baseCol.g + 0.114f * baseCol.b;
+        Color patternCol = brightness < 0.35f ? lightPatternColour : darkPatternColour;
+        _block.SetColor(PatternTintId, patternCol);
+
+        _block.SetFloat(HighlightId, _isHighlighted ? 0.3f : 0f);
+
+        targetRenderer.SetPropertyBlock(_block);
+    }
+}.
+.
+================================================================================
+FILE: Assets\Scripts\PrefabScripts\CubeStyleData.cs
+================================================================================
+.
+using System.Collections.Generic;
+using UnityEngine;
+
+[System.Serializable]
+public struct CubeStyleData
+{
+    public int colourIndex;
+    public int patternIndex;
+
+    public CubeStyleData(int colourIndex, int patternIndex)
+    {
+        this.colourIndex = colourIndex;
+        this.patternIndex = patternIndex;
+    }
+
+    public bool Matches(CubeStyleData other)
+    {
+        return colourIndex == other.colourIndex && patternIndex == other.patternIndex;
+    }
+}
+
+public static class GridStyleGenerator
+{
+    public static void GenerateRoundStyles(
+        int slotCount,
+        int colourCount,
+        int patternCount,
+        out List<CubeStyleData> targetStyles,
+        out List<CubeStyleData> startingStyles)
+    {
+        colourCount = Mathf.Max(1, colourCount);
+        patternCount = Mathf.Max(1, patternCount);
+
+        targetStyles = new List<CubeStyleData>(slotCount);
+        for (int i = 0; i < slotCount; i++)
+        {
+            int c = Random.Range(0, colourCount);
+            int p = Random.Range(0, patternCount);
+            targetStyles.Add(new CubeStyleData(c, p));
+        }
+
+        startingStyles = new List<CubeStyleData>(targetStyles);
+        Shuffle(startingStyles);
+
+        // If shuffling happened to leave every cube already in place, do one swap so there is a puzzle to solve
+        if (startingStyles.Count > 1 && IsAlreadySolved(startingStyles, targetStyles))
+        {
+            (startingStyles[0], startingStyles[1]) = (startingStyles[1], startingStyles[0]);
+        }
+    }
+
+    private static void Shuffle<T>(List<T> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    private static bool IsAlreadySolved(List<CubeStyleData> current, List<CubeStyleData> target)
+    {
+        for (int i = 0; i < target.Count; i++)
+        {
+            if (!current[i].Matches(target[i]))
+                return false;
+        }
+        return true;
+    }
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\BoardDefinition.cs
+================================================================================
+.
+[System.Serializable]
+public class BoardDefinition
+{
+    public CellDefinition[] cells;
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\CellDefinition.cs
+================================================================================
+.
+[System.Serializable]
+public class CellDefinition
+{
+    public bool active;
+    public CubeState startingState;
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\ChooseLevel.cs
+================================================================================
+.
+
+using TMPro;
+using UnityEngine;
+
+public class ChooseLevel : MonoBehaviour
+{
+
+    [SerializeField] private PuzzleDefinition[] puzzleDefinitions; 
+    [SerializeField] private GameManager gameManager;
+    [SerializeField] private TextMeshPro levelDescription;
+    private int currentPuzzleIndex = 0;
+    // Start is called once before the first execution of Update after the MonoBehaviour is created
+    void Start()
+    {
+        
+    }
+
+    // Update is called once per frame
+    void Update()
+    {
+        
+    }
+
+    public void SelectLevel()
+    {
+        if (puzzleDefinitions.Length == 0)
+        {
+            Debug.LogError("No Puzzle Definitions assigned.");
+            return;
+        }
+
+        currentPuzzleIndex = (currentPuzzleIndex + 1) % puzzleDefinitions.Length;
+
+        levelDescription.text = puzzleDefinitions[currentPuzzleIndex].gameLevel.ToString();
+
+        gameManager.ChangePuzzleDefinition(puzzleDefinitions[currentPuzzleIndex]);
+    }
+
+}
+.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\CubeData.cs
+================================================================================
+.
+[System.Serializable]
+public class CubeData
+{
+    public bool active;
+    public CubeState state;
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\PuzzleCube.cs
+================================================================================
+.
+using System.Collections;
+using UnityEngine;
+
+public class PuzzleCube : MonoBehaviour
+{
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int PatternTexId = Shader.PropertyToID("_PatternTex");
+    private static readonly int PatternTintId = Shader.PropertyToID("_PatternTint");
+    private static readonly int HighlightId = Shader.PropertyToID("_Highlight");
+
+    [SerializeField] private float highlightScaleMultiplier = 1.35f;
+    [SerializeField] private Color highlightTintOverlay = new Color(0.45f, 0.45f, 0.45f, 1f);
+
+    private Vector3 baseScale;
+    private bool hasBaseScale;
+
+    public CubeData Data;
+    public CubeMaterialData MaterialData { get; private set; }
+
+    public int CubeIndex;
+
+    [Header("Colour & Pattern Visuals")]
+    [SerializeField]
+    private Color[] fiveColours = new Color[5]
+    {
+        Color.red,
+        Color.green,
+        Color.blue,
+        Color.yellow,
+        Color.black
+    };
+    [SerializeField] private Texture2D[] fivePatterns = new Texture2D[5];
+    [SerializeField] private Color lightPatternTint = Color.white;
+    [SerializeField] private Color darkPatternTint = new Color(0.12f, 0.12f, 0.12f, 1f);
+    [SerializeField] private float highlightBoostAmount = 0.6f;
+
+    [Header("Audio")]
+    [SerializeField] private AudioClip beepClip;
+
+    private Renderer cubeRenderer;
+    private AudioSource audioSource;
+    private MaterialPropertyBlock propBlock;
+    private bool hasCustomStyle;
+    private bool isHighlighted;
+
+    private void Awake()
+    {
+        EnsureComponents();
+    }
+
+    private void EnsureComponents()
+    {
+        if (!hasBaseScale)
+        {
+            baseScale = transform.localScale;
+            hasBaseScale = true;
+        }
+        if (cubeRenderer == null)
+            cubeRenderer = GetComponent<Renderer>();
+
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
+        if (propBlock == null)
+            propBlock = new MaterialPropertyBlock();
+    }
+
+    public void Normal()
+    {
+        isHighlighted = false;
+        ShowColour();
+    }
+
+    public void Highlight()
+    {
+        isHighlighted = true;
+        ApplyVisualBlock();
+        PlaySound();
+    }
+
+    public void Initialise(CubeData data)
+    {
+        EnsureComponents();
+        Data = data;
+        isHighlighted = false;
+        hasCustomStyle = false;
+
+        int fallbackIndex = StateToIndex(data.state);
+        MaterialData = new CubeMaterialData
+        {
+            state = data.state,
+            style = new CubeStyleData(fallbackIndex, 0)
+        };
+
+        ShowColour();
+    }
+
+    public void ApplyMaterialData(CubeMaterialData materialData)
+    {
+        EnsureComponents();
+        MaterialData = materialData;
+        if (materialData != null)
+        {
+            Data.state = materialData.state;
+            hasCustomStyle = true;
+        }
+        ApplyVisualBlock();
+    }
+
+    public void CycleColour()
+    {
+        int stateCount = System.Enum.GetValues(typeof(CubeState)).Length;
+        Data.state = (CubeState)(((int)Data.state + 1) % stateCount);
+        hasCustomStyle = false;
+        ShowColour();
+    }
+
+    public void ShowColour()
+    {
+        EnsureComponents();
+
+        int pattern = MaterialData != null ? MaterialData.style.patternIndex : 0;
+        MaterialData = new CubeMaterialData
+        {
+            state = Data.state,
+            style = new CubeStyleData(StateToIndex(Data.state), pattern)
+        };
+        hasCustomStyle = true;
+
+        ApplyVisualBlock();
+    }
+
+    private void ApplyVisualBlock()
+    {
+        EnsureComponents();
+        if (cubeRenderer == null || propBlock == null)
+            return;
+
+        Color baseCol = GetResolvedBaseColour();
+        Color displayCol = isHighlighted
+            ? Color.Lerp(baseCol, Color.white, 0.35f) + highlightTintOverlay * 0.35f
+            : baseCol;
+        displayCol.a = baseCol.a;
+
+        Texture2D patTex = GetResolvedPatternTexture();
+
+        cubeRenderer.GetPropertyBlock(propBlock);
+        propBlock.SetColor(BaseColorId, displayCol);
+        propBlock.SetColor(ColorId, displayCol);
+
+        if (patTex != null)
+            propBlock.SetTexture(PatternTexId, patTex);
+
+        float luminance = 0.2126f * displayCol.r + 0.7152f * displayCol.g + 0.0722f * displayCol.b;
+        Color tint = luminance < 0.35f ? lightPatternTint : darkPatternTint;
+        propBlock.SetColor(PatternTintId, tint);
+        propBlock.SetFloat(HighlightId, isHighlighted ? highlightBoostAmount : 0f);
+
+        transform.localScale = isHighlighted
+            ? baseScale * highlightScaleMultiplier
+            : baseScale;
+
+        cubeRenderer.SetPropertyBlock(propBlock);
+    }
+
+    private Color GetResolvedBaseColour()
+    {
+        if (hasCustomStyle && MaterialData != null && fiveColours != null && fiveColours.Length > 0)
+        {
+            int cIdx = Mathf.Clamp(MaterialData.style.colourIndex, 0, fiveColours.Length - 1);
+            return fiveColours[cIdx];
+        }
+
+        switch (Data.state)
+        {
+            case CubeState.Red:
+                return fiveColours != null && fiveColours.Length > 0 ? fiveColours[0] : Color.red;
+            case CubeState.Green:
+                return fiveColours != null && fiveColours.Length > 1 ? fiveColours[1] : Color.green;
+            case CubeState.Blue:
+                return fiveColours != null && fiveColours.Length > 2 ? fiveColours[2] : Color.blue;
+            case CubeState.Yellow:
+                return fiveColours != null && fiveColours.Length > 3 ? fiveColours[3] : Color.yellow;
+            case CubeState.Black:
+                return fiveColours != null && fiveColours.Length > 4 ? fiveColours[4] : Color.black;
+            default:
+                return Color.white;
+        }
+    }
+
+    private Texture2D GetResolvedPatternTexture()
+    {
+        if (MaterialData == null || fivePatterns == null || fivePatterns.Length == 0)
+            return null;
+
+        int pIdx = Mathf.Clamp(MaterialData.style.patternIndex, 0, fivePatterns.Length - 1);
+        return fivePatterns[pIdx];
+    }
+
+    private int StateToIndex(CubeState state)
+    {
+        switch (state)
+        {
+            case CubeState.Red: return 0;
+            case CubeState.Green: return 1;
+            case CubeState.Blue: return 2;
+            case CubeState.Yellow: return 3;
+            case CubeState.Black: return 4;
+            default: return 0;
+        }
+    }
+
+    public void PlaySound()
+    {
+        if (audioSource == null || beepClip == null)
+            return;
+
+        switch (Data.state)
+        {
+            case CubeState.Red:
+                StartCoroutine(PlayPattern(1));
+                break;
+
+            case CubeState.Green:
+                StartCoroutine(PlayPattern(2));
+                break;
+
+            case CubeState.Blue:
+                StartCoroutine(PlayPattern(3));
+                break;
+
+            case CubeState.Yellow:
+                StartCoroutine(PlayPattern(4));
+                break;
+
+            case CubeState.Black:
+                StartCoroutine(PlayPattern(5));
+                break;
+        }
+    }
+
+    private IEnumerator PlayPattern(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            audioSource.PlayOneShot(beepClip);
+
+            yield return new WaitForSeconds(0.3f);
+        }
+    }
+
+    public void PlayHaptic()
+    {
+        switch (Data.state)
+        {
+            case CubeState.Red:
+                StartCoroutine(HapticPulse(1));
+                break;
+
+            case CubeState.Green:
+                StartCoroutine(HapticPulse(2));
+                break;
+
+            case CubeState.Blue:
+                StartCoroutine(HapticPulse(3));
+                break;
+
+            case CubeState.Yellow:
+                StartCoroutine(HapticPulse(4));
+                break;
+
+            case CubeState.Black:
+                StartCoroutine(HapticPulse(5));
+                break;
+        }
+    }
+
+    private IEnumerator HapticPulse(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Handheld.Vibrate();
+
+            yield return new WaitForSeconds(0.2f);
+        }
+    }
+
+    public void Reveal(PuzzleType puzzleType)
+    {
+        switch (puzzleType)
+        {
+            case PuzzleType.ColourMatch:
+                ShowColour();
+                break;
+
+            case PuzzleType.SoundMatch:
+                PlaySound();
+                break;
+
+            case PuzzleType.HapticMatch:
+                PlayHaptic();
+                break;
+
+            case PuzzleType.Mixed:
+                ShowColour();
+                PlaySound();
+                PlayHaptic();
+                break;
+        }
+    }
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\PuzzleDefinition.cs
+================================================================================
+.
+using UnityEngine;
+
+[CreateAssetMenu(menuName = "Puzzle/Game Definition")]
+public class PuzzleDefinition : ScriptableObject
+{
+    [Header("Barrier & Mission")]
+    public string gameName;
+    public string unlockObjective; // e.g., "Unlock Bar Lock 1/3: Sync Phase Nodes"
+    public int unlockStageNumber = 1; // 1 to 3 distinct actions
+    public GameLevel gameLevel;
+    public string instructionsPlayer1;
+    public string instructionsPlayer2;
+    public PuzzleType puzzleType;
+    public PuzzleName puzzleName;
+
+    [Header("Cubes Dimensions")]
+    [Range(1, 5)]
+    public int columns = 5;
+    [Range(1, 3)]
+    public int rows = 3;
+
+    [Header("Phase / Pattern Match")]
+    public int scrambleMoves = 10;
+    public WinCondition winCondition;
+
+    [Header("Barrier Breach")]
+    public int wallDamage = 5;
+
+    [Header("Sequence Override")]
+    public int simonSequenceLength = 5;
+    public int targetRounds = 10;
+    public float startingTimer = 8f;
+    public float timerReductionPerRound = 0.5f;
+    public float minimumTimer = 2f;
+    public float simonFlashDuration = 0.5f;
+    public float simonPauseDuration = 0.25f;
+    public bool randomiseSequence = true;
+
+    [Header("Anchored Core Shift")]
+    [Tooltip("Enable world-tracked AR anchors on individual cube slots.")]
+    public bool useAnchoredSlots = true;
+
+    [Tooltip("Number of swap moves used to scramble cubes at puzzle start.")]
+    [Min(1)]
+    public int swapScrambleMoves = 3;
+
+    [Tooltip("Optional move limit (0 = unlimited moves).")]
+    [Min(0)]
+    public int maxSwapMoves = 0;
+
+    [Tooltip("Duration in seconds for smooth cube swap animation.")]
+    [Min(0.05f)]
+    public float swapDuration = 0.2f;
+
+    [Tooltip("Spacing between anchored slots on X and Z axes (in metres).")]
+    public Vector2 slotSpacing = new Vector2(0.2f, 0.3f);
+
+    public CubeState[] targetPattern;
+
+    public bool IsPatternShift()
+    {
+        return puzzleType == PuzzleType.PatternShift;
+    }
+
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\SimonManager.cs
+================================================================================
+.
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+public class SimonManager : MonoBehaviour
+{
+
+    [SerializeField] private WallManager wallManager;
+
+    private static SimonManager simonManager;
+    public static SimonManager Instance => simonManager;
+    public bool IsSequenceCompleted { get; private set; }
+
+    private List<int> sequence = new();
+    private SimonState currentState;
+
+    private List<PuzzleCube> cubes;
+
+    private int playerIndex = 0;
+
+    private void Awake()
+    {
+        if (simonManager != null && simonManager != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        simonManager = this;
+    }
+
+    public void GenerateSequence(int length)
+    {
+        sequence.Clear();
+
+        if (cubes == null || cubes.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < length; i++)
+        {
+            sequence.Add(Random.Range(0, cubes.Count));
+        }
+    }
+
+    public void RepeatSequence()
+    {
+        if (currentState == SimonState.Showing)
+            return;
+
+        IsSequenceCompleted = false;
+        playerIndex = 0;
+        StartCoroutine(ShowSequence());
+    }
+
+    public void StartSimon(bool keepExistingSequence = false, bool startWaitingForInput = false)
+    {
+        if (GameManager.Instance == null || GameManager.Instance._puzzleDefinition == null)
+        {
+            return;
+        }
+
+        cubes = GameManager.Instance.GetCurrentBoard();
+        if (cubes == null || cubes.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var cube in cubes)
+        {
+            if (cube == null) continue;
+            Renderer r = cube.GetComponent<Renderer>();
+            if (r != null) r.enabled = true;
+        }
+
+        IsSequenceCompleted = false;
+        playerIndex = 0;
+
+        bool hasExisting = keepExistingSequence && sequence != null && sequence.Count > 0;
+        if (!hasExisting)
+        {
+            GenerateSequence(GameManager.Instance._puzzleDefinition.simonSequenceLength);
+        }
+
+        if (startWaitingForInput && sequence.Count > 0)
+        {
+            currentState = SimonState.WaitingForInput;
+        }
+        else
+        {
+            StartCoroutine(ShowSequence());
+        }
+    }
+
+    public bool CheckInput(int cubeIndex)
+    {
+
+        if (currentState != SimonState.WaitingForInput)
+        {
+            return false;
+        }
+
+        if (cubeIndex != sequence[playerIndex])
+        {
+            IsSequenceCompleted = false;
+            playerIndex = 0;
+            return false;
+        }
+
+        playerIndex++;
+
+        if (playerIndex >= sequence.Count)
+        {
+            IsSequenceCompleted = true; playerIndex = 0;
+            wallManager.DamageWall(GameManager.Instance._puzzleDefinition.wallDamage);
+            return true;
+        }
+
+        return false;
+    }
+
+    private IEnumerator ShowSequence()
+    {
+        currentState = SimonState.Showing;
+
+        if (cubes == null || cubes.Count == 0 || sequence.Count == 0)
+        {
+            currentState = SimonState.WaitingForInput;
+            yield break;
+        }
+
+        float flashDuration =
+            GameManager.Instance
+                ._puzzleDefinition
+                .simonFlashDuration;
+
+        float pauseDuration =
+            GameManager.Instance
+                ._puzzleDefinition
+                .simonPauseDuration;
+
+        foreach (var index in sequence)
+        {
+
+            cubes[index].Highlight();
+
+            yield return new WaitForSeconds(
+                flashDuration
+            );
+
+            cubes[index].Normal();
+
+            yield return new WaitForSeconds(
+                pauseDuration
+            );
+        }
+
+        playerIndex = 0;
+
+        currentState = SimonState.WaitingForInput;
+    }
+
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\Feedback\ColourFeedback.cs
+================================================================================
+.
+using UnityEngine;
+public class ColourFeedback : IPuzzleFeedback
+{
+    public void RevealCube(PuzzleCube cube)
+    {
+        cube.ShowColour();
+    }
+    public void PlaySuccess()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+
+    public void PlayTurnEnd()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\Feedback\HapticFeedback.cs
+================================================================================
+.
+using UnityEngine;
+
+public class HapticFeedback : IPuzzleFeedback
+{
+    public void RevealCube(PuzzleCube cube)
+    {
+        cube.PlayHaptic();
+    }
+
+    public void PlaySuccess()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+
+    public void PlayTurnEnd()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\Feedback\SimonFeedback.cs
+================================================================================
+.
+using UnityEngine;
+
+public class SimonFeedback : IPuzzleFeedback
+{
+    public void RevealCube(PuzzleCube cube)
+    {
+        cube.PlaySound();
+    }
+
+    public void PlaySuccess()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+
+    public void PlayTurnEnd()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+}.
+.
+================================================================================
+FILE: Assets\Scripts\Puzzle\Feedback\SoundFeedback.cs
+================================================================================
+.
+using UnityEngine;
+
+public class SoundFeedback : IPuzzleFeedback
+{
+    public void RevealCube(PuzzleCube cube)
+    {
+        cube.PlaySound();
+    }
+
+    public void PlaySuccess()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+
+    public void PlayTurnEnd()
+    {
+     #if UNITY_IOS || UNITY_ANDROID
+        Handheld.Vibrate();
+    #endif   
+    }
+}.
+.
+================================================================================
+FILE: Assets\TutorialInfo\Scripts\Readme.cs
+================================================================================
+.
+﻿using System;
+using UnityEngine;
+
+public class Readme : ScriptableObject
+{
+    public Texture2D icon;
+    public string title;
+    public Section[] sections;
+    public bool loadedLayout;
+
+    [Serializable]
+    public class Section
+    {
+        public string heading, text, linkText, url;
+    }
+}
+.
+.
+================================================================================
+FILE: Assets\TutorialInfo\Scripts\Editor\ReadmeEditor.cs
+================================================================================
+.
+﻿using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEditor;
+using System;
+using System.IO;
+using System.Reflection;
+
+[CustomEditor(typeof(Readme))]
+[InitializeOnLoad]
+public class ReadmeEditor : Editor
+{
+    static string s_ShowedReadmeSessionStateName = "ReadmeEditor.showedReadme";
+    
+    static string s_ReadmeSourceDirectory = "Assets/TutorialInfo";
+
+    const float k_Space = 16f;
+
+    static ReadmeEditor()
+    {
+        EditorApplication.delayCall += SelectReadmeAutomatically;
+    }
+
+    static void RemoveTutorial()
+    {
+        if (EditorUtility.DisplayDialog("Remove Readme Assets",
+            
+            $"All contents under {s_ReadmeSourceDirectory} will be removed, are you sure you want to proceed?",
+            "Proceed",
+            "Cancel"))
+        {
+            if (Directory.Exists(s_ReadmeSourceDirectory))
+            {
+                FileUtil.DeleteFileOrDirectory(s_ReadmeSourceDirectory);
+                FileUtil.DeleteFileOrDirectory(s_ReadmeSourceDirectory + ".meta");
+            }
+            else
+            {
+                Debug.Log($"Could not find the Readme folder at {s_ReadmeSourceDirectory}");
+            }
+
+            var readmeAsset = SelectReadme();
+            if (readmeAsset != null)
+            {
+                var path = AssetDatabase.GetAssetPath(readmeAsset);
+                FileUtil.DeleteFileOrDirectory(path + ".meta");
+                FileUtil.DeleteFileOrDirectory(path);
+            }
+
+            AssetDatabase.Refresh();
+        }
+    }
+
+    static void SelectReadmeAutomatically()
+    {
+        if (!SessionState.GetBool(s_ShowedReadmeSessionStateName, false))
+        {
+            var readme = SelectReadme();
+            SessionState.SetBool(s_ShowedReadmeSessionStateName, true);
+
+            if (readme && !readme.loadedLayout)
+            {
+                LoadLayout();
+                readme.loadedLayout = true;
+            }
+        }
+    }
+
+    static void LoadLayout()
+    {
+        var assembly = typeof(EditorApplication).Assembly;
+        var windowLayoutType = assembly.GetType("UnityEditor.WindowLayout", true);
+        var method = windowLayoutType.GetMethod("LoadWindowLayout", BindingFlags.Public | BindingFlags.Static);
+        method.Invoke(null, new object[] { Path.Combine(Application.dataPath, "TutorialInfo/Layout.wlt"), false });
+    }
+
+    static Readme SelectReadme()
+    {
+        var ids = AssetDatabase.FindAssets("Readme t:Readme");
+        if (ids.Length == 1)
+        {
+            var readmeObject = AssetDatabase.LoadMainAssetAtPath(AssetDatabase.GUIDToAssetPath(ids[0]));
+
+            Selection.objects = new UnityEngine.Object[] { readmeObject };
+
+            return (Readme)readmeObject;
+        }
+        else
+        {
+            Debug.Log("Couldn't find a readme");
+            return null;
+        }
+    }
+
+    protected override void OnHeaderGUI()
+    {
+        var readme = (Readme)target;
+        Init();
+
+        var iconWidth = Mathf.Min(EditorGUIUtility.currentViewWidth / 3f - 20f, 128f);
+
+        GUILayout.BeginHorizontal("In BigTitle");
+        {
+            if (readme.icon != null)
+            {
+                GUILayout.Space(k_Space);
+                GUILayout.Label(readme.icon, GUILayout.Width(iconWidth), GUILayout.Height(iconWidth));
+            }
+            GUILayout.Space(k_Space);
+            GUILayout.BeginVertical();
+            {
+
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(readme.title, TitleStyle);
+                GUILayout.FlexibleSpace();
+            }
+            GUILayout.EndVertical();
+            GUILayout.FlexibleSpace();
+        }
+        GUILayout.EndHorizontal();
+    }
+
+    public override void OnInspectorGUI()
+    {
+        var readme = (Readme)target;
+        Init();
+
+        foreach (var section in readme.sections)
+        {
+            if (!string.IsNullOrEmpty(section.heading))
+            {
+                GUILayout.Label(section.heading, HeadingStyle);
+            }
+
+            if (!string.IsNullOrEmpty(section.text))
+            {
+                GUILayout.Label(section.text, BodyStyle);
+            }
+
+            if (!string.IsNullOrEmpty(section.linkText))
+            {
+                if (LinkLabel(new GUIContent(section.linkText)))
+                {
+                    Application.OpenURL(section.url);
+                }
+            }
+
+            GUILayout.Space(k_Space);
+        }
+
+        if (GUILayout.Button("Remove Readme Assets", ButtonStyle))
+        {
+            RemoveTutorial();
+        }
+    }
+
+    bool m_Initialized;
+
+    GUIStyle LinkStyle
+    {
+        get { return m_LinkStyle; }
+    }
+
+    [SerializeField]
+    GUIStyle m_LinkStyle;
+
+    GUIStyle TitleStyle
+    {
+        get { return m_TitleStyle; }
+    }
+
+    [SerializeField]
+    GUIStyle m_TitleStyle;
+
+    GUIStyle HeadingStyle
+    {
+        get { return m_HeadingStyle; }
+    }
+
+    [SerializeField]
+    GUIStyle m_HeadingStyle;
+
+    GUIStyle BodyStyle
+    {
+        get { return m_BodyStyle; }
+    }
+
+    [SerializeField]
+    GUIStyle m_BodyStyle;
+
+    GUIStyle ButtonStyle
+    {
+        get { return m_ButtonStyle; }
+    }
+
+    [SerializeField]
+    GUIStyle m_ButtonStyle;
+
+    void Init()
+    {
+        if (m_Initialized)
+            return;
+        m_BodyStyle = new GUIStyle(EditorStyles.label);
+        m_BodyStyle.wordWrap = true;
+        m_BodyStyle.fontSize = 14;
+        m_BodyStyle.richText = true;
+
+        m_TitleStyle = new GUIStyle(m_BodyStyle);
+        m_TitleStyle.fontSize = 26;
+
+        m_HeadingStyle = new GUIStyle(m_BodyStyle);
+        m_HeadingStyle.fontStyle = FontStyle.Bold;
+        m_HeadingStyle.fontSize = 18;
+
+        m_LinkStyle = new GUIStyle(m_BodyStyle);
+        m_LinkStyle.wordWrap = false;
+
+        // Match selection color which works nicely for both light and dark skins
+        m_LinkStyle.normal.textColor = new Color(0x00 / 255f, 0x78 / 255f, 0xDA / 255f, 1f);
+        m_LinkStyle.stretchWidth = false;
+
+        m_ButtonStyle = new GUIStyle(EditorStyles.miniButton);
+        m_ButtonStyle.fontStyle = FontStyle.Bold;
+
+        m_Initialized = true;
+    }
+
+    bool LinkLabel(GUIContent label, params GUILayoutOption[] options)
+    {
+        var position = GUILayoutUtility.GetRect(label, LinkStyle, options);
+
+        Handles.BeginGUI();
+        Handles.color = LinkStyle.normal.textColor;
+        Handles.DrawLine(new Vector3(position.xMin, position.yMax), new Vector3(position.xMax, position.yMax));
+        Handles.color = Color.white;
+        Handles.EndGUI();
+
+        EditorGUIUtility.AddCursorRect(position, MouseCursor.Link);
+
+        return GUI.Button(position, label, LinkStyle);
+    }
+}
+.
+.

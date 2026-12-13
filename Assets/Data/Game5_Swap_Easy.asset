@@ -10,19 +10,20 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ab4a91423ae7b9248b7e53f4e3365ac6, type: 3}
-  m_Name: Game8_Simon_Easy
+  m_Name: Game5_Swap_Easy
   m_EditorClassIdentifier: Assembly-CSharp::PuzzleDefinition
   gameName: Easy Simon Game 1
   unlockObjective: 
   unlockStageNumber: 1
   gameLevel: 0
-  instructionsPlayer1: Watch the highlighted pattern. Remember the position and order
-    of every cube.  Press End Turn when you are ready.
-  instructionsPlayer2: Click the cubes in the correct order
-  puzzleType: 3
-  puzzleName: 1
-  columns: 3
-  rows: 3
+  instructionsPlayer1: Memorise the colour pattern./nLearn each cube's position./nTap
+    End Turn when ready.
+  instructionsPlayer2: Recreate the original colour pattern.  Change the cube colours
+    until the board matches Player 1's board.
+  puzzleType: 5
+  puzzleName: 2
+  columns: 5
+  rows: 1
   scrambleMoves: 10
   winCondition: 0
   wallDamage: 5
@@ -36,7 +37,7 @@ MonoBehaviour:
   randomiseSequence: 1
   useAnchoredSlots: 1
   swapScrambleMoves: 3
-  maxSwapMoves: 0
+  maxSwapMoves: 10
   swapDuration: 0.2
   slotSpacing: {x: 0.2, y: 0.3}
-  targetPattern: 
+  targetPattern: 0400000000000000040000000000000004000000
