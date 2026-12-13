@@ -1,9 +1,16 @@
+# MOD010307 Mobile Game Programming
+
+## Microgame Programming Portfolio
+
+**Student ID: 2420768**  
+**Module:** MOD010308 Augmented Reality Development  
+**Engine / Version: Unity 6.3**  
+**Programming Language: C#**  
+**Final Release / Tag:**   v1.0
+**Final Commit:**  
+
+
 # AI Use Declaration
-
-**Module:** MOD010308 Augmented Reality Development 
-**Element:** Element 010 
-
-**Project / Repository:** Unity AR Prototype (`Assets\Scripts`)
 
 ---
 
