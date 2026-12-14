@@ -10,7 +10,7 @@
 **Final Commit:**  a8911e17fa3c65205cdf51c25d62c4963ecf7d9e
 
 
-A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Foundation** (`ARSession`, `ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`—backed by **ARCore** on Android or **ARKit** on iOS depending on the target build configuration), featuring 12 puzzles across **SystemCalibration**, **SignalRelay**, and **GridReconstruction** (including **PatternShift**), world-anchored interactions, and pass-and-play turn flow.
+A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Foundation** (`ARSession`, `ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`—backed by **ARCore** on Android or **ARKit** on iOS depending on the target build configuration), featuring 12 puzzles across **SystemCalibration**, **SignalRelay**, and **GridReconstruction**, world-anchored interactions, and pass-and-play turn flow.
 
 ---
 
@@ -23,7 +23,9 @@ A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Fo
 5. **Grid Reconstruction & Cube Swapping (`AnchoredCubeSwapper.cs`, `PatternShift`)** — Lets players drag and swap cubes across world-anchored slots, validates target grid completion (`MatchesTargetGrid()` / `GameManager.CheckWin()`), and prevents already-solved or trivial one-move starts via `IsSolvedLayout` and fallback scrambling.
 6. **Pass-and-Play Turn Hand-Off (`StartPassAndPlayHandOff`, `ScrambleForSecondPlayer`, `PlayerManager.cs`)** — Supports taking turns around a shared spatial board and scrambling states for the second player.
 7. **Level Reset & Non-Blocking UI (`RestartLevel()`, `ARRaycastTouchManager.cs`)** — Resets active puzzle state cleanly via 3D raycast or UI controls while keeping non-interactive screen text from blocking pointer raycasts.
-8. **Shared Stakes & Room Elements (`WallManager.cs`, `TimerManager.cs`)** — Coordinates room/wall state and puzzle timing during active play.
+8. **Timer Manager (`TimerManager.cs`)** — Manages game countdown to apply player pressure, game time added when completing a game successfully.
+9. **Wall Bars** - If you hit the bars when passing between players there is a time penalty, also adds a haptic feedback.
+10. **(`WallManager.cs`)** — Descoped - wall started to collapse when players complete puzzles.
 
 ---
 
@@ -32,7 +34,7 @@ A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Fo
 ### LO1 (20%) — AR Principles
 * **Markerless vs. Marker-Based Tracking:** Uses markerless surface/plane detection and world anchors rather than fixed fiducial/image markers so players can place `GameSpace` on real room surfaces without printing or aligning physical markers.
 * **6DoF Pose, VIO/SLAM & Anchors:** Estimates 6DoF pose (3D translation and rotation) by fusing high-rate **IMU** motion data (accelerometer/gyroscope) with camera visual tracking (**VIO/SLAM**). `ARAnchor` instances keep placed slots and cubes aligned as the tracking map refines while the player walks around the room.
-* **SDK & Provider Setup:** Built against Unity **AR Foundation** interfaces (`ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`), with **ARCore** (Android) or **ARKit** (iOS) active according to the configured XR Plug-in Management profile.
+* **SDK & Provider Setup:** Built against Unity **AR Foundation** interfaces (`ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`), with **ARCore** (Android) active according to the configured XR Plug-in Management profile.
 
 ### LO2 (20%) — AR Opportunities & Challenges
 * **Opportunities Beyond a Flat Screen:** Placing a physical board in room space, dragging cubes across anchored slots, handing the device over in pass-and-play, navigating around `areaBoundary` with `OffscreenTargetArrow`, and reacting to `WallManager` / `TimerManager` turn AR into a spatial experience rather than a static 2D menu.
@@ -40,7 +42,7 @@ A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Fo
   * *Surface, lighting & drift:* Low-texture surfaces, poor lighting, or rapid camera movement can delay plane detection or introduce minor pose drift.
   * *Placement locking (`_isModelSet = true`):* Prevents accidental mid-game board shifts from taps or cube drags, at the cost of requiring a reset/re-placement rather than free on-the-fly moving while playing.
   * *Shuffle edge cases:* Small grids can randomly land on a solved or one-move-solved layout; `IsSolvedLayout` with fallback scrambling prevents trivial starts.
-* **Planned Extensions (`[MAY]`) & Credible Next Steps:**
+* **Planned Extensions & Credible Next Steps:**
   * *Environment occlusion:* Masking virtual cubes and walls behind real obstacles to improve depth perception and physical safety.
   * *Persistent or shared anchors:* Retaining calibrated boards or turn/session states across sessions or devices.
   * *Accessibility & room-scaling next steps:* Expanding colour-blind pattern support alongside adaptive play-area/grid scaling for tighter spaces; potential **haptic and audio feedback** were considered for accessibility and state reinforcement, but **descoped** from the current build.
