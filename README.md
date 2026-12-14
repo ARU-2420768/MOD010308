@@ -12,12 +12,13 @@
 
 A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Foundation** (`ARSession`, `ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`—backed by **ARCore** on Android or **ARKit** on iOS depending on the target build configuration), featuring 12 puzzles across **SystemCalibration**, **SignalRelay**, and **GridReconstruction** (including **PatternShift**), world-anchored interactions, and pass-and-play turn flow.
 
+---
 
 ## Feature List (Demonstration Order)
 
 1. **AR Session & Surface Placement (`TapToPlace.cs`)** — Detects real-world planes (`ARPlaneManager`), raycasts taps (`ARRaycastManager`), creates world anchors (`ARAnchorManager`), and locks placement (`_isModelSet = true`) so accidental taps or drags do not shift `GameSpace` mid-game.
 2. **Spatial & Safety Cues (`areaBoundary`, `OffscreenTargetArrow`, `BackwardMovementWarning`)** — Guides player orientation around the play zone, points toward off-screen targets, and warns when stepping backward into potential room hazards.
-3. **System Calibration & Colour Tapping (`TapToChangeColour.cs`)** — Cycles cube colour states during calibration/puzzle steps when permitted by the active state.
+3. **System Calibration & Colour Tapping (`TapToChangeColour.cs`)** — Cycles cube colour states during calibration/puzzle steps when permitted by the active state, pairing visual patterns with colours to support colour-blind accessibility.
 4. **Signal Relay Sequence Mode (`SimonManager.cs`)** — Plays back target patterns, locks/unlocks player input cleanly across phases, and validates sequential player responses.
 5. **Grid Reconstruction & Cube Swapping (`AnchoredCubeSwapper.cs`, `PatternShift`)** — Lets players drag and swap cubes across world-anchored slots, validates target grid completion (`MatchesTargetGrid()` / `GameManager.CheckWin()`), and prevents already-solved or trivial one-move starts via `IsSolvedLayout` and fallback scrambling.
 6. **Pass-and-Play Turn Hand-Off (`StartPassAndPlayHandOff`, `ScrambleForSecondPlayer`, `PlayerManager.cs`)** — Supports taking turns around a shared spatial board and scrambling states for the second player.
@@ -42,22 +43,22 @@ A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Fo
 * **Planned Extensions (`[MAY]`) & Credible Next Steps:**
   * *Environment occlusion:* Masking virtual cubes and walls behind real obstacles to improve depth perception and physical safety.
   * *Persistent or shared anchors:* Retaining calibrated boards or turn/session states across sessions or devices.
-  * *Other next steps:* Adaptive play-area/grid scaling for tighter spaces and additional accessibility/input options alongside touch raycasting.
+  * *Accessibility & room-scaling next steps:* Expanding colour-blind pattern support alongside adaptive play-area/grid scaling for tighter spaces; potential **haptic and audio feedback** were considered for accessibility and state reinforcement, but **descoped** from the current build.
 
 ### LO3 (35%) — Implementation & Code Organisation
 * **Core Scripts & Responsibilities:**
   * `TapToPlace.cs` — Plane raycasting, anchor creation, and `_isModelSet` placement lock.
   * `AnchoredCubeSwapper.cs` — World-anchored slot dragging/swapping, `StartPassAndPlayHandOff`, `ScrambleForSecondPlayer`, and `IsSolvedLayout` checks.
-  * `SimonManager.cs` & `TapToChangeColour.cs` — Sequence playback, input checks, and colour state cycling.
+  * `SimonManager.cs` & `TapToChangeColour.cs` — Sequence playback, input checks, and colour state cycling (with pattern differentiation for colour blindness).
   * `GameManager.cs`, `PlayerManager.cs`, `WallManager.cs`, `TimerManager.cs` — Win checking (`MatchesTargetGrid()`), player turn/phase state, walls, and timers.
   * `ARRaycastTouchManager.cs` — Touch/raycast interaction handling and `RestartLevel()` reset flow.
 * **Code Structure & Testing:** Modular scripts separate surface placement, puzzle mechanics, turn/win state, and spatial cues so individual puzzles or reset paths can be inspected and extended independently. Device testing focused on placement stability, pass-and-play hand-offs, `PatternShift` win/swap checks, `IsSolvedLayout` shuffle behaviour, non-blocking UI raycasts, and `RestartLevel()`.
 
 ### LO4 (25%) — User-Centred Design & Playtest Decisions
-* **Onboarding, Readability & Comfort:** Designed for players to locate a suitable surface, place `GameSpace`, read instructions/prompts without raycast interference, and move safely around the play zone (`areaBoundary`, `OffscreenTargetArrow`, `BackwardMovementWarning`) while managing room space, viewing angles, and device hold duration.
-* **Changes After Playtest & Feedback Not Adopted:**
-  * *Adopted fixes:* Locked placement after anchoring (`_isModelSet = true`), separated non-interactive UI text from raycast blocking, guarded against trivial/solved shuffles (`IsSolvedLayout`), fixed `PatternShift` swap/win validation, and wired `RestartLevel()`.
-  * *Feedback not adopted / deferred:* Deferred heavy extensions (such as environment occlusion and persistent/shared anchors) or broad layout overhauls outside the core prototype scope where locking/resetting and spatial cues already addressed the immediate gameplay risk, documenting them clearly as future work.
+* **Onboarding, Readability, Accessibility & Comfort:** Designed for players to locate a suitable surface, place `GameSpace`, read instructions/prompts without raycast interference, distinguish colour states using patterns for colour blindness, and move safely around the play zone (`areaBoundary`, `OffscreenTargetArrow`, `BackwardMovementWarning`) while managing room space, viewing angles, and device hold duration.
+* **Changes After Playtest, Descoped Features & Feedback Not Adopted:**
+  * *Adopted fixes & accessibility:* Locked placement after anchoring (`_isModelSet = true`), separated non-interactive UI text from raycast blocking, guarded against trivial/solved shuffles (`IsSolvedLayout`), fixed `PatternShift` swap/win validation, wired `RestartLevel()`, and paired patterns with colours for colour-blind accessibility.
+  * *Descoped / feedback not adopted:* **Haptic and audio feedback** for accessibility/feedback were **descoped** to keep scope focused and reliable; heavy extensions (environment occlusion and persistent/shared anchors) or broad layout overhauls outside the core prototype scope were deferred as future work where locking/resetting and spatial cues already addressed immediate risks.
 
 ---
 
@@ -66,11 +67,9 @@ A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Fo
 * **Items to Explain During Demo (Gaps / Nuances):**
   * Why `_isModelSet = true` locks placement and how `RestartLevel()`, `areaBoundary`, and `OffscreenTargetArrow` support recovery and orientation.
   * How `IsSolvedLayout` and fallback scrambling prevent solved/one-move starts and how `PatternShift` and raycast blocking were fixed.
-  * How AI tools were used during development and how generated code/changes were reviewed and verified on device/in code.
-* **If Something Goes Wrong During the Demo:**
+  * How patterns support colour-blind accessibility, why **haptic and audio feedback** were **descoped**, and how AI tools were used during development and reviewed in code/on device.
+  * Descoped - as not ready in time for demonstration - Use `RestartLevel()`, re-place in a better-lit/textured spot, or switch to a prepared second device if available.
   * Explain what is happening in tracking/pose terms (lighting, surface texture, tracking state, or hardware behaviour).
-  * Use `RestartLevel()`, re-place in a better-lit/textured spot, or switch to a prepared second device if available.
-  * **Fallback:** Have the Unity Editor project open with the Editor practice room and key scripts ready (plus a device screen recording if available) so the walkthrough can continue without interruption.
  
 * 
 
