@@ -12,6 +12,7 @@ TagManager:
   - ChooseLevel
   - Memorised
   - ActivateButton
+  - ResetButton
   layers:
   - Default
   - TransparentFX

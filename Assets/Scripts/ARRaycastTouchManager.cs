@@ -211,6 +211,12 @@ public class ARRaycastTouchManager : MonoBehaviour
 
             switch (hitObject.tag)
             {
+                case "ResetButton":
+                    Debug.Log("Reset Button");
+                    if (GameManager.Instance != null)
+                        GameManager.Instance.RestartLevel();
+                    return;
+
                 case "ColourCube":
                     HandleColourCubeTap(hit.collider);
                     return;

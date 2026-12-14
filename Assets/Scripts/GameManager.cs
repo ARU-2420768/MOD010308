@@ -366,7 +366,9 @@ public class GameManager : MonoBehaviour
         bool solved;
         if (puzzleDefinition.puzzleType == PuzzleType.PatternShift && cubeSwapper != null)
         {
+Debug.Log($"[CheckWin] PatternShift check: cubeSwapper.AllowPlayerSwaps={cubeSwapper.AllowPlayerSwaps}");
             solved = cubeSwapper.MatchesTargetGrid();
+            Debug.Log($"[CheckWin] PatternShift solved={solved}");
         }
         else if (puzzleDefinition.puzzleType == PuzzleType.Simon)
         {
@@ -536,4 +538,27 @@ public class GameManager : MonoBehaviour
             cubeList.Add(puzzleCube);
         }
     }
+
+public void RestartLevel()
+    {
+        if (puzzleDefinition == null)
+            return;
+
+        if (winSequenceCoroutine != null)
+        {
+            StopCoroutine(winSequenceCoroutine);
+            winSequenceCoroutine = null;
+        }
+
+        puzzleSolved = false;
+        ClearBoards();
+        ChangePuzzleDefinition(puzzleDefinition);
+
+        if (playerManager != null)
+        {
+            playerManager.PuzzleSolved(); // resets phases/flags to StartGame/Waiting
+            playerManager.RefreshUI();
+        }
+    }
+
 }

@@ -130,6 +130,8 @@ public class AnchoredCubeSwapper : MonoBehaviour
 
         if (targetIndex >= 0 && targetIndex != sourceIndex && def != null)
         {
+            Debug.Log($"[SwapDrag] EndDrag sourceIndex={sourceIndex} ({sourceCube.name}), targetCube={(targetCube != null ? targetCube.name : "NONE")}, targetIndex={targetIndex}, allowPlayerSwaps={allowPlayerSwaps}, isSwapping={isSwapping}");
+
             StartCoroutine(SwapRoutine(sourceIndex, targetIndex, def.swapDuration));
         }
         else
@@ -226,7 +228,7 @@ public class AnchoredCubeSwapper : MonoBehaviour
         cubeA.PlaySound();
         movesUsed++;
         isSwapping = false;
-
+Debug.Log($"[SwapRoutine] Swapped slot {indexA} <-> {indexB} (movesUsed={movesUsed}). Calling CheckWin()...");
         if (GameManager.Instance != null)
         {
             GameManager.Instance.CheckWin();
@@ -476,7 +478,47 @@ public class AnchoredCubeSwapper : MonoBehaviour
         return true;
     }
 
-    public void ScrambleForSecondPlayer(Transform origin, PuzzleDefinition def)
+public void ScrambleForSecondPlayer(Transform origin, PuzzleDefinition def)
+    {
+        if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
+            return;
+
+        List<CubeStyleData> scrambled = new(targetSlotStyles);
+        int minMismatched = scrambled.Count >= 4 ? 2 : 1;
+        int attempts = 0;
+
+        // Fisher-Yates shuffle until enough slots differ from the target layout
+        do
+        {
+            for (int i = scrambled.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (scrambled[i], scrambled[j]) = (scrambled[j], scrambled[i]);
+            }
+            attempts++;
+        }
+        while (IsSolvedLayout(scrambled, minMismatched) && attempts < 25);
+
+        // Guaranteed fallback so it is never shown already solved
+        if (scrambled.Count > 1 && IsSolvedLayout(scrambled, 1))
+        {
+            (scrambled[0], scrambled[1]) = (scrambled[1], scrambled[0]);
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            CubeState stateFromColour = (CubeState)Mathf.Clamp(scrambled[i].colourIndex, 0, 4);
+            slotCubes[i].ApplyMaterialData(new CubeMaterialData
+            {
+                state = stateFromColour,
+                style = scrambled[i]
+            });
+        }
+
+        allowPlayerSwaps = true;
+    }
+
+    public void ScrambleForSecondPlayer1(Transform origin, PuzzleDefinition def)
     {
         if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
             return;
@@ -519,7 +561,85 @@ public class AnchoredCubeSwapper : MonoBehaviour
         allowPlayerSwaps = true;
     }
 
-    public void StartPassAndPlayHandOff(Transform nextOrigin, PuzzleDefinition def)
+public void StartPassAndPlayHandOff(Transform nextOrigin, PuzzleDefinition def)
+    {
+        ClearTargetDisplay();
+        if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count || def == null)
+            return;
+
+        List<CubeStyleData> scrambled = new(targetSlotStyles);
+        int minMismatched = scrambled.Count >= 4 ? 2 : 1;
+        int attempts = 0;
+
+        do
+        {
+            for (int i = scrambled.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (scrambled[i], scrambled[j]) = (scrambled[j], scrambled[i]);
+            }
+            attempts++;
+        }
+        while (IsSolvedLayout(scrambled, minMismatched) && attempts < 25);
+
+        // Guaranteed fallback so it is never shown already solved
+        if (scrambled.Count > 1 && IsSolvedLayout(scrambled, 1))
+        {
+            (scrambled[0], scrambled[1]) = (scrambled[1], scrambled[0]);
+        }
+
+        if (nextOrigin != null)
+        {
+            int rows = def.rows;
+            int cols = def.columns;
+            float spacingX = def.slotSpacing.x;
+            float spacingZ = def.slotSpacing.y;
+            float gridWidth = (cols - 1) * spacingX;
+            float gridDepth = (rows - 1) * spacingZ;
+            float cubeHalfHeightWorld = 0.05f;
+            float localY = 0.5f + (cubeHalfHeightWorld + surfaceOffset) / Mathf.Max(0.0001f, nextOrigin.lossyScale.y);
+
+            for (int i = 0; i < slotCubes.Count; i++)
+            {
+                if (slotCubes[i] == null) continue;
+
+                int c = i % cols;
+                int r = i / cols;
+                Vector3 localPos = new Vector3(c * spacingX - gridWidth * 0.5f, localY, r * spacingZ - gridDepth * 0.5f);
+                Vector3 worldPos = nextOrigin.TransformPoint(localPos);
+
+                if (slotAnchors.Count > i && slotAnchors[i] != null)
+                {
+                    slotAnchors[i].transform.position = worldPos;
+                    slotAnchors[i].transform.rotation = nextOrigin.rotation;
+                    slotCubes[i].transform.SetParent(slotAnchors[i].transform, false);
+                }
+                else
+                {
+                    slotCubes[i].transform.SetParent(nextOrigin, false);
+                    slotCubes[i].transform.position = worldPos;
+                    slotCubes[i].transform.rotation = nextOrigin.rotation;
+                }
+
+                slotCubes[i].transform.localPosition = Vector3.zero;
+                slotCubes[i].transform.localRotation = Quaternion.identity;
+                slotCubes[i].gameObject.SetActive(true);
+                foreach (Collider col in slotCubes[i].GetComponentsInChildren<Collider>(true))
+                    col.enabled = true;
+            }
+        }
+
+        for (int i = 0; i < slotCubes.Count; i++)
+        {
+            if (slotCubes[i] == null) continue;
+            CubeState colState = (CubeState)Mathf.Clamp(scrambled[i].colourIndex, 0, 4);
+            slotCubes[i].ApplyMaterialData(new CubeMaterialData { state = colState, style = scrambled[i] });
+        }
+
+        allowPlayerSwaps = true;
+    }
+
+    public void StartPassAndPlayHandOff1(Transform nextOrigin, PuzzleDefinition def)
     {
         ClearTargetDisplay();
         if (slotCubes.Count == 0 || targetSlotStyles.Count != slotCubes.Count || def == null)
@@ -603,17 +723,49 @@ public class AnchoredCubeSwapper : MonoBehaviour
         allowPlayerSwaps = true;
     }
 
-    public bool MatchesTargetGrid()
+public bool MatchesTargetGrid()
     {
         if (targetSlotStyles.Count == 0 || targetSlotStyles.Count != slotCubes.Count)
+        {
+            Debug.LogWarning($"[SwapWinCheck] Count mismatch! targetSlotStyles={targetSlotStyles.Count}, slotCubes={slotCubes.Count}, movesUsed={movesUsed}, allowSwaps={allowPlayerSwaps}");
             return false;
+        }
 
         for (int i = 0; i < slotCubes.Count; i++)
         {
-            if (slotCubes[i] == null || !slotCubes[i].MaterialData.style.Matches(targetSlotStyles[i]))
+            if (slotCubes[i] == null)
+            {
+                Debug.LogWarning($"[SwapWinCheck] slotCubes[{i}] is NULL");
+                return false;
+            }
+
+            CubeStyleData actual = slotCubes[i].MaterialData.style;
+            CubeStyleData expected = targetSlotStyles[i];
+            bool match = actual.Matches(expected);
+
+            Debug.Log($"[SwapWinCheck] Slot {i} ({slotCubes[i].name}): actual=(col:{actual.colourIndex}, pat:{actual.patternIndex}, state:{slotCubes[i].Data.state}) vs expected=(col:{expected.colourIndex}, pat:{expected.patternIndex}) -> match={match}");
+
+            if (!match)
                 return false;
         }
 
+        Debug.Log("[SwapWinCheck] ALL SLOTS MATCHED!");
         return true;
     }
+
+private bool IsSolvedLayout(List<CubeStyleData> candidate, int minMismatched = 1)
+    {
+        if (candidate == null || targetSlotStyles.Count != candidate.Count)
+            return false;
+
+        int mismatchedCount = 0;
+        for (int i = 0; i < candidate.Count; i++)
+        {
+            if (!candidate[i].Matches(targetSlotStyles[i]))
+                mismatchedCount++;
+        }
+
+        return mismatchedCount < Mathf.Clamp(minMismatched, 1, candidate.Count);
+    }
+
 }

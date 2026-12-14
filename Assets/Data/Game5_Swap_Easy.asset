@@ -18,7 +18,7 @@ MonoBehaviour:
   gameLevel: 0
   instructionsPlayer1: Memorise the colour pattern./nLearn each cube's position./nTap
     End Turn when ready.
-  instructionsPlayer2: Recreate the original colour pattern.  Change the cube colours
+  instructionsPlayer2: Recreate the original colour pattern./nChange the cube colours
     until the board matches Player 1's board.
   puzzleType: 5
   puzzleName: 2

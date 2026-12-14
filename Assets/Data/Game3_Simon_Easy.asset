@@ -16,8 +16,8 @@ MonoBehaviour:
   unlockObjective: 
   unlockStageNumber: 1
   gameLevel: 0
-  instructionsPlayer1: Watch the highlighted pattern. Remember the position and order
-    of every cube.  Press End Turn when you are ready.
+  instructionsPlayer1: Watch the highlighted pattern.\nRemember the position and
+    order of every cube.  Press End Turn when you are ready.
   instructionsPlayer2: Click the cubes in the correct order
   puzzleType: 3
   puzzleName: 1
