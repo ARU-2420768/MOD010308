@@ -10,6 +10,70 @@
 **Final Commit:**  a8911e17fa3c65205cdf51c25d62c4963ecf7d9e
 
 
+A markerless Augmented Reality (AR) puzzle game built in **Unity** using **AR Foundation** (`ARSession`, `ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`—backed by **ARCore** on Android or **ARKit** on iOS depending on the target build configuration), featuring 12 puzzles across **SystemCalibration**, **SignalRelay**, and **GridReconstruction** (including **PatternShift**), world-anchored interactions, and pass-and-play turn flow.
+
+
+## Feature List (Demonstration Order)
+
+1. **AR Session & Surface Placement (`TapToPlace.cs`)** — Detects real-world planes (`ARPlaneManager`), raycasts taps (`ARRaycastManager`), creates world anchors (`ARAnchorManager`), and locks placement (`_isModelSet = true`) so accidental taps or drags do not shift `GameSpace` mid-game.
+2. **Spatial & Safety Cues (`areaBoundary`, `OffscreenTargetArrow`, `BackwardMovementWarning`)** — Guides player orientation around the play zone, points toward off-screen targets, and warns when stepping backward into potential room hazards.
+3. **System Calibration & Colour Tapping (`TapToChangeColour.cs`)** — Cycles cube colour states during calibration/puzzle steps when permitted by the active state.
+4. **Signal Relay Sequence Mode (`SimonManager.cs`)** — Plays back target patterns, locks/unlocks player input cleanly across phases, and validates sequential player responses.
+5. **Grid Reconstruction & Cube Swapping (`AnchoredCubeSwapper.cs`, `PatternShift`)** — Lets players drag and swap cubes across world-anchored slots, validates target grid completion (`MatchesTargetGrid()` / `GameManager.CheckWin()`), and prevents already-solved or trivial one-move starts via `IsSolvedLayout` and fallback scrambling.
+6. **Pass-and-Play Turn Hand-Off (`StartPassAndPlayHandOff`, `ScrambleForSecondPlayer`, `PlayerManager.cs`)** — Supports taking turns around a shared spatial board and scrambling states for the second player.
+7. **Level Reset & Non-Blocking UI (`RestartLevel()`, `ARRaycastTouchManager.cs`)** — Resets active puzzle state cleanly via 3D raycast or UI controls while keeping non-interactive screen text from blocking pointer raycasts.
+8. **Shared Stakes & Room Elements (`WallManager.cs`, `TimerManager.cs`)** — Coordinates room/wall state and puzzle timing during active play.
+
+---
+
+## Covering the Four Learning Outcomes (`LO1`–`LO4`)
+
+### LO1 (20%) — AR Principles
+* **Markerless vs. Marker-Based Tracking:** Uses markerless surface/plane detection and world anchors rather than fixed fiducial/image markers so players can place `GameSpace` on real room surfaces without printing or aligning physical markers.
+* **6DoF Pose, VIO/SLAM & Anchors:** Estimates 6DoF pose (3D translation and rotation) by fusing high-rate **IMU** motion data (accelerometer/gyroscope) with camera visual tracking (**VIO/SLAM**). `ARAnchor` instances keep placed slots and cubes aligned as the tracking map refines while the player walks around the room.
+* **SDK & Provider Setup:** Built against Unity **AR Foundation** interfaces (`ARPlaneManager`, `ARRaycastManager`, `ARAnchorManager`), with **ARCore** (Android) or **ARKit** (iOS) active according to the configured XR Plug-in Management profile.
+
+### LO2 (20%) — AR Opportunities & Challenges
+* **Opportunities Beyond a Flat Screen:** Placing a physical board in room space, dragging cubes across anchored slots, handing the device over in pass-and-play, navigating around `areaBoundary` with `OffscreenTargetArrow`, and reacting to `WallManager` / `TimerManager` turn AR into a spatial experience rather than a static 2D menu.
+* **Challenges & Trade-Offs:**
+  * *Surface, lighting & drift:* Low-texture surfaces, poor lighting, or rapid camera movement can delay plane detection or introduce minor pose drift.
+  * *Placement locking (`_isModelSet = true`):* Prevents accidental mid-game board shifts from taps or cube drags, at the cost of requiring a reset/re-placement rather than free on-the-fly moving while playing.
+  * *Shuffle edge cases:* Small grids can randomly land on a solved or one-move-solved layout; `IsSolvedLayout` with fallback scrambling prevents trivial starts.
+* **Planned Extensions (`[MAY]`) & Credible Next Steps:**
+  * *Environment occlusion:* Masking virtual cubes and walls behind real obstacles to improve depth perception and physical safety.
+  * *Persistent or shared anchors:* Retaining calibrated boards or turn/session states across sessions or devices.
+  * *Other next steps:* Adaptive play-area/grid scaling for tighter spaces and additional accessibility/input options alongside touch raycasting.
+
+### LO3 (35%) — Implementation & Code Organisation
+* **Core Scripts & Responsibilities:**
+  * `TapToPlace.cs` — Plane raycasting, anchor creation, and `_isModelSet` placement lock.
+  * `AnchoredCubeSwapper.cs` — World-anchored slot dragging/swapping, `StartPassAndPlayHandOff`, `ScrambleForSecondPlayer`, and `IsSolvedLayout` checks.
+  * `SimonManager.cs` & `TapToChangeColour.cs` — Sequence playback, input checks, and colour state cycling.
+  * `GameManager.cs`, `PlayerManager.cs`, `WallManager.cs`, `TimerManager.cs` — Win checking (`MatchesTargetGrid()`), player turn/phase state, walls, and timers.
+  * `ARRaycastTouchManager.cs` — Touch/raycast interaction handling and `RestartLevel()` reset flow.
+* **Code Structure & Testing:** Modular scripts separate surface placement, puzzle mechanics, turn/win state, and spatial cues so individual puzzles or reset paths can be inspected and extended independently. Device testing focused on placement stability, pass-and-play hand-offs, `PatternShift` win/swap checks, `IsSolvedLayout` shuffle behaviour, non-blocking UI raycasts, and `RestartLevel()`.
+
+### LO4 (25%) — User-Centred Design & Playtest Decisions
+* **Onboarding, Readability & Comfort:** Designed for players to locate a suitable surface, place `GameSpace`, read instructions/prompts without raycast interference, and move safely around the play zone (`areaBoundary`, `OffscreenTargetArrow`, `BackwardMovementWarning`) while managing room space, viewing angles, and device hold duration.
+* **Changes After Playtest & Feedback Not Adopted:**
+  * *Adopted fixes:* Locked placement after anchoring (`_isModelSet = true`), separated non-interactive UI text from raycast blocking, guarded against trivial/solved shuffles (`IsSolvedLayout`), fixed `PatternShift` swap/win validation, and wired `RestartLevel()`.
+  * *Feedback not adopted / deferred:* Deferred heavy extensions (such as environment occlusion and persistent/shared anchors) or broad layout overhauls outside the core prototype scope where locking/resetting and spatial cues already addressed the immediate gameplay risk, documenting them clearly as future work.
+
+---
+
+## Demonstration Notes, Gaps & Fallback
+
+* **Items to Explain During Demo (Gaps / Nuances):**
+  * Why `_isModelSet = true` locks placement and how `RestartLevel()`, `areaBoundary`, and `OffscreenTargetArrow` support recovery and orientation.
+  * How `IsSolvedLayout` and fallback scrambling prevent solved/one-move starts and how `PatternShift` and raycast blocking were fixed.
+  * How AI tools were used during development and how generated code/changes were reviewed and verified on device/in code.
+* **If Something Goes Wrong During the Demo:**
+  * Explain what is happening in tracking/pose terms (lighting, surface texture, tracking state, or hardware behaviour).
+  * Use `RestartLevel()`, re-place in a better-lit/textured spot, or switch to a prepared second device if available.
+  * **Fallback:** Have the Unity Editor project open with the Editor practice room and key scripts ready (plus a device screen recording if available) so the walkthrough can continue without interruption.
+ 
+* 
+
 # AI Use Declaration
 
 ---
