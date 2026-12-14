@@ -7,7 +7,7 @@
 **Engine / Version: Unity 6.3**  
 **Programming Language: C#**  
 **Final Release / Tag:**   v1.0
-**Final Commit:**  
+**Final Commit:**  a8911e17fa3c65205cdf51c25d62c4963ecf7d9e
 
 
 # AI Use Declaration
