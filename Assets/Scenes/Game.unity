@@ -2893,7 +2893,7 @@ MonoBehaviour:
   player1Table: {fileID: 515249916}
   player2Table: {fileID: 1594238119}
   puzzleDefinitions:
-  - {fileID: 11400000, guid: 12ac3b5477751ba469bef79185e45299, type: 2}
+  - {fileID: 11400000, guid: b77693fbf08297e44b07f67dc1ac9064, type: 2}
   - {fileID: 11400000, guid: 12ac3b5477751ba469bef79185e45299, type: 2}
   - {fileID: 11400000, guid: 76300243122b4b640809e240a158d7e9, type: 2}
   - {fileID: 11400000, guid: e680601bcdc009d41910142cec37d1cb, type: 2}
